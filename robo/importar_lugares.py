@@ -10,11 +10,11 @@ MIN_CONF = 0.5
 
 # categoria do Overture -> categoria do app
 CATS = {
-    "burger": {"burger_restaurant", "hamburger_restaurant"},
+    "burger": {"burger_restaurant", "hamburger_restaurant", "burgers"},
     "bar": {"bar", "pub", "sports_bar", "cocktail_bar", "beer_bar", "wine_bar", "brewery", "lounge",
             "beer_garden", "dive_bar", "gastropub", "brewpub", "speakeasy", "hookah_bar", "tiki_bar", "karaoke"},
-    "jap": {"japanese_restaurant", "sushi_restaurant", "ramen_restaurant", "izakaya", "poke_restaurant"},
-    "pizza": {"pizza_restaurant", "pizzeria"},
+    "jap": {"japanese_restaurant", "sushi_restaurant", "ramen_restaurant", "izakaya", "poke_restaurant", "japanese", "sushi"},
+    "pizza": {"pizza_restaurant", "pizzeria", "pizza"},
     "mex": {"mexican_restaurant", "tex_mex_restaurant", "taco_restaurant"},
     "cafe": {"cafe", "coffee_shop", "coffee_roastery", "tea_room", "coffee_and_tea"},
     "brunch": {"breakfast_and_brunch_restaurant", "brunch_restaurant", "breakfast_restaurant"},
@@ -50,21 +50,54 @@ def ig_handle(socials, websites):
 
 
 
+def cat_candidates(p):
+    """Todas as categorias que o Overture der (formato antigo 'categories' e novo 'taxonomy')."""
+    out = []
+    for field in ("categories", "taxonomy"):
+        c = as_obj(p.get(field))
+        if isinstance(c, dict):
+            out.append(c.get("primary"))
+            for k in ("hierarchy", "alternate", "alternates"):
+                v = as_obj(c.get(k)) or []
+                out.extend(v if isinstance(v, list) else [v])
+        elif isinstance(c, str):
+            out.append(c)
+    out.append(p.get("basic_category"))
+    return [str(x) for x in out if x]
+
+
+def pick_cat(cands):
+    # a categoria mais específica primeiro (hambúrguer antes de "bar"/"cafe" genéricos)
+    for x in cands:
+        if x in LOOKUP and x not in ("bar", "cafe"):
+            return LOOKUP[x]
+    return next((LOOKUP[x] for x in cands if x in LOOKUP), None)
+
+
 def main(src="places.geojson", out="data/places.json"):
     if not os.path.exists(src):
         subprocess.run(["overturemaps", "download", f"--bbox={BBOX}", "-f", "geojson", "--type=place", "-o", src], check=True)
     with open(src, encoding="utf-8") as f:
         feats = json.load(f)["features"]
     print("lugares no recorte:", len(feats))
-    places, seen = [], set()
+    if feats:
+        print("campos de exemplo:", sorted(feats[0].get("properties", {}).keys()))
+    # mantém o código curto (k) de cada lugar entre importações: salvos, avaliações e votos dependem dele
+    old = {}
+    if os.path.exists(out):
+        try:
+            old = {x["id"]: x["k"] for x in json.load(open(out, encoding="utf-8"))}
+        except Exception:
+            old = {}
+    next_k = max(old.values(), default=0) + 1
+    places, seen, miss = [], set(), {}
     for ft in feats:
         p = ft.get("properties", {})
-        cats = as_obj(p.get("categories")) or {}
-        prim = cats.get("primary") if isinstance(cats, dict) else None
-        alts = (cats.get("alternate") or []) if isinstance(cats, dict) else []
-        basic = p.get("basic_category")
-        app = LOOKUP.get(prim) or LOOKUP.get(basic) or next((LOOKUP[a] for a in alts if a in LOOKUP), None)
+        cands = cat_candidates(p)
+        app = pick_cat(cands)
         if not app:
+            if any(w in " ".join(cands) for w in ("restaurant", "food", "bar", "cafe", "dessert")):
+                miss[cands[0]] = miss.get(cands[0], 0) + 1
             continue
         if (p.get("confidence") or 0) < MIN_CONF:
             continue
@@ -78,10 +111,13 @@ def main(src="places.geojson", out="data/places.json"):
             continue
         seen.add(key)
         addr = first(p.get("addresses")) or {}
+        pid = p.get("id") or ft.get("id")
+        if pid in old:
+            k = old[pid]
+        else:
+            k, next_k = next_k, next_k + 1
         places.append({
-            "id": p.get("id") or ft.get("id"),
-            "n": name.strip(),
-            "cat": app,
+            "k": k, "id": pid, "n": name.strip(), "cat": app,
             "lat": round(lat, 6), "lng": round(lng, 6),
             "addr": (addr.get("freeform") if isinstance(addr, dict) else None),
             "ig": ig_handle(p.get("socials"), p.get("websites")),
@@ -89,9 +125,7 @@ def main(src="places.geojson", out="data/places.json"):
             "tel": first(p.get("phones")),
             "conf": round(p.get("confidence") or 0, 2),
         })
-    places.sort(key=lambda x: (-x["conf"], x["n"]))
-    for i, pl in enumerate(places, 1):
-        pl["k"] = i  # id curto usado pelo app e pelo robô
+    places.sort(key=lambda x: x["k"])
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         f.write("[\n" + ",\n".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) for x in places) + "\n]\n")
@@ -99,6 +133,7 @@ def main(src="places.geojson", out="data/places.json"):
     for x in places:
         by[x["cat"]] = by.get(x["cat"], 0) + 1
     print("gravados:", len(places), by, "com instagram:", sum(1 for x in places if x["ig"]))
+    print("categorias de comida sem correspondência (top 25):", sorted(miss.items(), key=lambda x: -x[1])[:25])
 
 
 if __name__ == "__main__":

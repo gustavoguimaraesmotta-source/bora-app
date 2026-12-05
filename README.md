@@ -1,5 +1,7 @@
 # Bora (nome provisório)
 
+👉 **Use online:** https://gustavoguimaraesmotta-source.github.io/bora-app/
+
 App de mapa pra descobrir onde comer e beber, guiado pelo que está **viralizando** nas redes (TikTok, Instagram, YouTube) e na internet.
 
 > Problema: a gente descobre lugar no TikTok/Instagram, mas na hora de decidir abre o Google Maps, que não tem nada disso, e acaba indo "no mesmo de sempre".

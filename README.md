@@ -47,7 +47,6 @@ Depois, abra http://localhost:5180
 - [ ] **Lista de criadores de comida de BH** em `robo/config.json` (`instagram_criadores`): os @ que mais postam lugares de BH
 - [ ] Mais buscas do YouTube em `robo/config.json` (por bairro e tipo de comida)
 - [ ] Puxar a galera pra mandar links do TikTok/Reels pelo app (cada link conta pro hype)
-- [ ] Montar a lista de criadores de comida de BH em `robo/config.json`
 - [ ] Validar com amigos
 - [ ] Escolher o nome definitivo
 - [ ] Horário de funcionamento (a base aberta quase não tem: vir da galera ou da bio do Instagram)

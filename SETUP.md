@@ -6,16 +6,16 @@ Depois de configurar, rode o robô em **Actions > Robô de hype > Run workflow**
 
 ---
 
-## 1. Supabase: avaliações, links do TikTok e votação em grupo
+## 1. Supabase: avaliações, links do TikTok e votação em grupo ✅ feito
 1. Crie uma conta em https://supabase.com (pode entrar com o GitHub) e clique em **New project**. Região: São Paulo.
 2. No projeto, abra **SQL Editor > New query**, cole todo o conteúdo de `supabase/schema.sql` e clique em **Run**.
 3. Em **Project Settings > API** (ou **Data API**), copie a **Project URL** e a chave **anon public**.
 4. Coloque as duas no arquivo `config.js` (é seguro: essa chave é feita pra ficar no navegador).
-5. Crie também os secrets `SUPABASE_URL` e `SUPABASE_ANON_KEY` no GitHub (o robô lê os links do TikTok).
+5. Pronto: o robô lê a URL e a chave pública direto do `config.js`, não precisa criar secrets.
 
 > Atenção: no plano grátis, o projeto Supabase pausa depois de 7 dias sem nenhum acesso. É só entrar no painel e reativar.
 
-## 2. Gemini: IA que descobre de qual lugar o post fala
+## 2. Gemini: IA que descobre de qual lugar o post fala ✅ feito
 1. Entre em https://aistudio.google.com com sua conta Google e clique em **Get API key > Create API key**.
 2. Crie o secret `GEMINI_KEY` com essa chave.
 

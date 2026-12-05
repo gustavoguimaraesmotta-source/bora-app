@@ -39,7 +39,14 @@ powershell -ExecutionPolicy Bypass -File serve.ps1
 Depois, abra http://localhost:5180
 
 ## Próximos passos
-- [ ] Ligar Supabase, Gemini, YouTube e Instagram (SETUP.md)
+> Observação (05/12/2026): o ranking de hype mostra só uns 3 lugares, porque por enquanto só o YouTube alimenta o robô. Isso é pouco: o hype precisa de mais fontes.
+
+- [x] Supabase, Gemini e YouTube ligados
+- [x] Franquias, redes grandes e fast food fora do mapa
+- [ ] **Instagram (o principal):** conta profissional + página do Facebook + app da Meta, secrets `IG_TOKEN` e `IG_USER_ID` (SETUP.md, passo 4)
+- [ ] **Lista de criadores de comida de BH** em `robo/config.json` (`instagram_criadores`): os @ que mais postam lugares de BH
+- [ ] Mais buscas do YouTube em `robo/config.json` (por bairro e tipo de comida)
+- [ ] Puxar a galera pra mandar links do TikTok/Reels pelo app (cada link conta pro hype)
 - [ ] Montar a lista de criadores de comida de BH em `robo/config.json`
 - [ ] Validar com amigos
 - [ ] Escolher o nome definitivo

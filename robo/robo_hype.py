@@ -71,7 +71,13 @@ casa casarao santa santo sao bom boa bem gostoso sabor sabores manha tarde noite
 emporio cantina adega espaco point ponto praca rua esquina canto cantinho recanto mineiro mineira mineirinho
 mercado feira sushi japones temaki pastel pastelaria churrasco churrascaria grill burgueria lanches lanche
 gelato gelateria brunch bistro bistrot pub cervejaria cerveja beer drinks drink lounge club real rei rainha
-ouro novo nova velho velha grande pequeno central centro brasil bh belo horizonte""".split())
+ouro novo nova velho velha grande pequeno central centro brasil bh belo horizonte agua boca clube amigos
+segredo vida amor familia sol lua estrela paraiso jardim arte""".split())
+
+# Redes e marcas grandes: vídeo sobre a marca não é sobre uma loja de BH
+REDES = {"starbucks", "mcdonald s", "mcdonalds", "burger king", "subway", "outback", "cacau show", "kopenhagen", "bob s",
+         "bobs", "habib s", "habibs", "spoleto", "giraffas", "madero", "kfc", "domino s", "dominos", "pizza hut",
+         "china in box", "coco bambu", "chiquinho sorvetes", "brasil cacau", "the coffee", "frango assado"}
 
 BY_IG = {p["ig"].lower(): p["k"] for p in PLACES if p.get("ig")}
 _by_name = {}
@@ -81,7 +87,7 @@ for p in PLACES:
 NAMES = []
 for n, ks in _by_name.items():
     words = n.split()
-    if len(ks) > 3:  # rede com muitas lojas: não dá pra saber de qual unidade o post fala
+    if len(ks) > 3 or n in REDES:  # rede com muitas lojas: não dá pra saber de qual unidade o post fala
         continue
     if len(n) < 6 or all(w in COMMON for w in words):
         continue
@@ -105,7 +111,7 @@ _MODEL = []
 
 
 def gemini_model():
-    """O modelo de config.json se existir; senão o 'flash' estável mais novo disponível pra chave."""
+    """O modelo de config.json se existir; senão o 'flash-lite' estável mais novo (maior cota grátis), ou o 'flash'."""
     if _MODEL:
         return _MODEL[0]
     req = urllib.request.Request(GEMINI + "/models?pageSize=1000", headers={"x-goog-api-key": ENV("GEMINI_KEY")})
@@ -115,8 +121,9 @@ def gemini_model():
     if pref and pref in names:
         pick = pref
     else:
-        bad = ("lite", "image", "tts", "live", "audio", "preview", "exp", "thinking")
-        flash = [n for n in names if "flash" in n and not any(b in n for b in bad)] or [n for n in names if "flash" in n] or names
+        bad = ("image", "tts", "live", "audio", "preview", "exp", "thinking")
+        stable = [n for n in names if "flash" in n and not any(b in n for b in bad)]
+        flash = [n for n in stable if "lite" in n] or stable or [n for n in names if "flash" in n] or names
 
         def ver(n):
             m = re.search(r"(\d+(?:\.\d+)?)", n)
@@ -147,17 +154,20 @@ def gemini(prompt, json_out=False, tentativas=4):
 
 def lugar_por_nome(nome):
     """Nome dito pela IA -> lugar: primeiro o nome exato (até 3 lojas), depois a busca normal."""
-    ks = _by_name.get(re.sub(r"\s+", " ", norm(nome)).strip())
+    n = re.sub(r"\s+", " ", norm(nome)).strip()
+    if n in REDES:
+        return set()
+    ks = _by_name.get(n)
     if ks and len(ks) <= 3:
         return set(ks)
     return match(nome)
 
 
-def gemini_match(texts, lote_tam=15, max_lotes=12):
+def gemini_match(texts, lote_tam=15, max_lotes=8):
     """Pede pro Gemini o nome do lugar citado em cada legenda sem match direto."""
     if not ENV("GEMINI_KEY") or not texts:
         return {}
-    out, ok, falhas = {}, 0, 0
+    out, ok, falhas, ditos = {}, 0, 0, []
     for i in range(0, min(len(texts), lote_tam * max_lotes), lote_tam):
         lote = texts[i:i + lote_tam]
         prompt = ("Cada texto abaixo é o título/legenda de um vídeo ou post sobre comida e bebida. Para cada um, diga o nome "
@@ -171,13 +181,16 @@ def gemini_match(texts, lote_tam=15, max_lotes=12):
             for o in arr:
                 if o.get("lugar") and 0 <= int(o["i"]) < len(lote):
                     ks = lugar_por_nome(o["lugar"])
+                    ditos.append(f"{o['lugar']}{' -> ok' if ks else ' (não está na base)'}")
                     if ks:
                         out[lote[int(o["i"])][0]] = ks
         except Exception as e:  # cota ou formato: segue sem a IA
             falhas += 1
             print("gemini:", e)
-        time.sleep(4)
+        time.sleep(8)
     print(f"gemini: {ok} lotes ok, {falhas} com falha, {len(out)} lugares identificados pela IA")
+    if ditos:
+        print("gemini citou:", "; ".join(ditos[:30]))
     return out
 
 
@@ -286,7 +299,7 @@ def fotos(hype):
 def score(ms):
     raw = sum(math.log1p(m["eng"]) + 1 for m in ms)
     raw *= 1 + 0.3 * max(0, len({m["autor"] for m in ms if m["autor"]}) - 1)
-    return round(100 * (1 - math.exp(-raw / 40)))
+    return round(100 * (1 - math.exp(-raw / 12)))
 
 
 def checar_chaves():

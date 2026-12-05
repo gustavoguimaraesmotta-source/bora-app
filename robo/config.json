@@ -1,0 +1,16 @@
+{
+  "cidade": "Belo Horizonte",
+  "instagram_hashtags": [
+    "ondecomerbh", "hamburguerbh", "barbh", "bhgastronomia", "comidabh",
+    "botecobh", "pizzabh", "cafebh", "brunchbh", "sushibh",
+    "docesbh", "rolebh", "bhfood", "gastronomiabh", "dicasbh"
+  ],
+  "instagram_criadores": [],
+  "youtube_buscas": [
+    "hamburgueria BH", "bar BH", "onde comer em BH", "restaurante novo BH",
+    "pizzaria BH", "café BH", "japonês BH", "boteco BH"
+  ],
+  "gemini_modelo": "gemini-2.5-flash",
+  "graph_versao": "v21.0",
+  "fotos_top_lugares": 80
+}

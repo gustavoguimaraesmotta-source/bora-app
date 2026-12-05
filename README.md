@@ -2,51 +2,46 @@
 
 👉 **Use online:** https://gustavoguimaraesmotta-source.github.io/bora-app/
 
-App de mapa pra descobrir onde comer e beber, guiado pelo que está **viralizando** nas redes (TikTok, Instagram, YouTube) e na internet.
+App de mapa pra descobrir onde comer e beber em BH, guiado pelo que está **viralizando** nas redes. Instalável no celular (PWA). **100% grátis**, sem nenhum serviço pago.
 
 > Problema: a gente descobre lugar no TikTok/Instagram, mas na hora de decidir abre o Google Maps, que não tem nada disso, e acaba indo "no mesmo de sempre".
 
-## O que tem no protótipo (`index.html`)
-Abre o arquivo no navegador, não precisa instalar nada.
+## O que o app faz
+- **Mapa** com os restaurantes, bares e cafés reais de BH (≈5 mil lugares). O número no pin é o **índice de hype**.
+- **Filtros** por tipo (hambúrguer, bar, japonês, pizza, mexicano, café, brunch, doces), faixa de preço e "viralizando".
+- **Ranking**: subindo agora, mais falados, valeu o hype.
+- **Busca** por nome, rua ou tipo, e **perto de mim**.
+- **Ficha do lugar**: endereço, Instagram, site, telefone, hype e de onde ele vem, fotos do Instagram do lugar, preço, gasto e fila.
+- **A galera contribui**: conta se valeu o hype, informa preço, gasto e fila, e manda vídeos do TikTok/Reels.
+- **Decide pra mim**: sorteia entre os lugares visíveis no mapa, priorizando os em alta.
+- **Votação em grupo**: salva alguns lugares, gera um link, os amigos votam.
 
-- **Mapa** com pins. O número no pin é o **índice de hype** (0 a 100). Os que estão acima de 85 pulsam.
-- **Filtros**: tipo de comida/lugar, faixa de preço, aberto agora, só viralizando.
-- **Ranking**: "Subindo agora", "Mais falados" e "Valeu o hype".
-- **Busca** por nome, prato, bairro ou vibe ("smash", "drinks", "pet friendly").
-- **Salvos**: lista de "quero ir" (fica salva no navegador).
-- **Ficha do lugar**: preço, gasto médio, horário, vibe, cardápio com preços, gráfico de tendência e **de onde veio o hype** (Instagram, YouTube, matérias, avaliações novas no Google).
-- **Decide pra mim**: sorteia um lugar entre os filtrados, priorizando o que está aberto e em alta.
+## Como funciona (tudo grátis)
+| Parte | Serviço | Onde |
+|---|---|---|
+| App | GitHub Pages | `index.html`, `app.js` |
+| Mapa | OpenStreetMap | |
+| Lugares | Overture Maps (base aberta) | `robo/importar_lugares.py`, todo mês |
+| Hype | Instagram Graph API, YouTube Data API, links do TikTok | `robo/robo_hype.py`, todo dia |
+| IA (achar o lugar no post) | API do Gemini, plano grátis | dentro do robô |
+| Avaliações, links e votação | Supabase, plano grátis | `supabase/schema.sql`, `config.js` |
+| Robôs | GitHub Actions | `.github/workflows/` |
 
-Os lugares e números são **fictícios** (mapa ilustrativo de BH). Servem só pra ver a experiência.
+**Pra ligar as partes que precisam de conta (Supabase, Gemini, YouTube, Instagram), siga o [SETUP.md](SETUP.md).**
 
-## Como o hype vai funcionar de verdade (o "robô")
-Roda sozinho todo dia:
+### O índice de hype
+Para cada lugar, o robô junta as menções dos últimos 7 dias. Cada post vale mais quanto mais curtidas e comentários tiver, e o lugar ganha bônus quando vários perfis diferentes falam dele. O resultado vira uma nota de 0 a 100, e a variação é a diferença em relação à semana anterior.
 
-1. **Coleta**
-   - Instagram: API oficial (Graph API, conta business), busca por hashtags (#hamburguerbh, #ondecomerbh...). Tem limite de hashtags por semana.
-   - YouTube/Shorts: API oficial de busca.
-   - Internet: busca automática em matérias, blogs e listas ("novos restaurantes BH").
-   - Google Maps (Places API): velocidade de avaliações novas.
-   - Google Trends: crescimento de buscas pelo nome do lugar.
-   - TikTok: a API oficial não permite buscar vídeos de terceiros pra uso comercial. Opção: fornecedores de dados (Apify, EnsembleData), que são zona cinzenta nos termos de uso. Usar só números, sem republicar vídeo.
-2. **Identificar o lugar**: uma IA lê legenda, hashtags, localização e texto, e casa com um lugar do Google Places.
-3. **Índice de hype**: crescimento em 7 dias (pesa mais), número de criadores/fontes diferentes, recência (decai com o tempo), sinais do Google, comportamento no app.
-4. **Complemento manual**: usuários colam links de vídeos; isso reforça o índice.
-
-> Antes de construir: confirmar os limites atuais de cada API (TikTok e Meta mudam as regras com frequência).
+## Testar no computador
+```powershell
+powershell -ExecutionPolicy Bypass -File serve.ps1
+```
+Depois, abra http://localhost:5180
 
 ## Próximos passos
-1. [ ] Validar o protótipo com amigos (o que falta? o que sobra?)
-2. [ ] Escolher nome definitivo
-3. [ ] Definir stack: sugestão **React Native (Expo)** pro app + **Supabase** (banco, login) + **Mapbox ou Google Maps**
-4. [ ] Puxar lugares reais de uma cidade (Google Places API) pra 3 categorias: hambúrguer, bar, café
-5. [ ] Primeira versão do robô: Instagram hashtags + avaliações do Google + IA pra identificar o lugar
-6. [ ] Fórmula do índice de hype v1
-7. [ ] Votação em grupo (link pros amigos darem like/dislike entre opções)
-
-## Ideias guardadas pra depois
-- Votação em grupo estilo Tinder
-- Selo "Viral e vale a pena" vs "Só hype"
-- Fila/lotação agora (informada pelos usuários)
-- Rotas de rolê (jantar + drink perto)
-- Monetização: destaque pago, estatísticas pro restaurante, cupons
+- [ ] Ligar Supabase, Gemini, YouTube e Instagram (SETUP.md)
+- [ ] Montar a lista de criadores de comida de BH em `robo/config.json`
+- [ ] Validar com amigos
+- [ ] Escolher o nome definitivo
+- [ ] Horário de funcionamento (a base aberta quase não tem: vir da galera ou da bio do Instagram)
+- [ ] Revisar categorias (ex.: "Doces" inclui lojas de doces e sorveterias)

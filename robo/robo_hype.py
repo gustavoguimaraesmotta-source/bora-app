@@ -1,0 +1,250 @@
+"""Robô de tendências do Bora. Roda todo dia no GitHub Actions (grátis).
+
+1. Coleta posts recentes: hashtags e criadores no Instagram, vídeos do YouTube,
+   e links do TikTok que os usuários mandaram pelo app (Supabase).
+2. Descobre de qual lugar cada post fala: @ do lugar, nome na legenda e, se houver
+   chave, a IA do Gemini.
+3. Calcula o índice de hype (0-100) e a variação da semana e grava data/hype.json.
+
+Cada fonte só roda se a chave dela estiver configurada (GitHub > Settings > Secrets):
+  IG_TOKEN, IG_USER_ID  -> Instagram Graph API
+  YT_KEY                -> YouTube Data API
+  GEMINI_KEY            -> Gemini API (plano grátis do Google AI Studio)
+  SUPABASE_URL, SUPABASE_ANON_KEY -> links do TikTok enviados no app
+Sem nenhuma chave, ele só recalcula o hype com o que já tem.
+"""
+import json, math, os, re, time, unicodedata, urllib.parse, urllib.request
+from datetime import datetime, timedelta, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CFG = json.load(open(os.path.join(ROOT, "robo", "config.json"), encoding="utf-8"))
+PLACES = json.load(open(os.path.join(ROOT, "data", "places.json"), encoding="utf-8"))
+MENTIONS_F = os.path.join(ROOT, "data", "mentions.json")
+HYPE_F = os.path.join(ROOT, "data", "hype.json")
+NOW = datetime.now(timezone.utc)
+ENV = os.environ.get
+
+
+def get(url, params=None, timeout=30):
+    if params:
+        url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"User-Agent": "bora-robo/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def post(url, body, timeout=60):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def norm(s):
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9@ ]+", " ", s)
+
+
+def ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00").replace("+0000", "+00:00"))
+
+
+# ---------- índice de nomes pra achar o lugar no texto ----------
+GENERIC = {"bar", "cafe", "pizzaria", "restaurante", "lanchonete", "boteco", "padaria", "sorveteria",
+           "hamburgueria", "bar e restaurante", "cafeteria", "choperia", "espetinho", "acai"}
+BY_IG = {p["ig"].lower(): p["k"] for p in PLACES if p.get("ig")}
+NAMES = []
+for p in PLACES:
+    n = norm(p["n"]).strip()
+    if len(n) >= 5 and n not in GENERIC:
+        NAMES.append((re.compile(r"\b" + re.escape(n) + r"\b"), p["k"]))
+
+
+def match(text):
+    t = norm(text)
+    found = {BY_IG[h] for h in re.findall(r"@([a-z0-9_.]+)", t) if h in BY_IG}
+    if not found:
+        found = {k for rx, k in NAMES if rx.search(t)}
+    return found
+
+
+def gemini_match(texts):
+    """Pede pro Gemini o nome do lugar citado em cada legenda sem match direto."""
+    key = ENV("GEMINI_KEY")
+    if not key or not texts:
+        return {}
+    out = {}
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{CFG['gemini_modelo']}:generateContent?key={key}"
+    for i in range(0, len(texts), 25):
+        lote = texts[i:i + 25]
+        prompt = ("Para cada legenda de post sobre comida em " + CFG["cidade"] + ", diga o nome do restaurante, bar ou café "
+                  "citado, ou null se nenhum. Responda só um JSON: lista de objetos {\"i\": numero, \"lugar\": nome ou null}.\n\n" +
+                  "\n".join(f"{j}: {t[:500]}" for j, (_, t) in enumerate(lote)))
+        try:
+            r = post(url, {"contents": [{"parts": [{"text": prompt}]}],
+                           "generationConfig": {"responseMimeType": "application/json", "temperature": 0}})
+            arr = json.loads(r["candidates"][0]["content"]["parts"][0]["text"])
+            for o in arr:
+                if o.get("lugar") and 0 <= int(o["i"]) < len(lote):
+                    ks = match(o["lugar"])
+                    if len(ks) == 1:
+                        out[lote[int(o["i"])][0]] = ks
+        except Exception as e:  # cota ou formato: segue sem a IA
+            print("gemini:", e)
+        time.sleep(5)
+    return out
+
+
+# ---------- coletores ----------
+def instagram():
+    tok, uid = ENV("IG_TOKEN"), ENV("IG_USER_ID")
+    if not (tok and uid):
+        print("instagram: sem chave, pulando"); return []
+    base = f"https://graph.facebook.com/{CFG['graph_versao']}"
+    fields = "id,caption,permalink,timestamp,like_count,comments_count,media_type"
+    posts = []
+    for tag in CFG["instagram_hashtags"][:30]:
+        try:
+            hid = get(f"{base}/ig_hashtag_search", {"user_id": uid, "q": tag, "access_token": tok})["data"][0]["id"]
+            for edge in ("recent_media", "top_media"):
+                for m in get(f"{base}/{hid}/{edge}", {"user_id": uid, "fields": fields, "limit": 50, "access_token": tok}).get("data", []):
+                    posts.append({"src": "ig", "id": m["id"], "t": m.get("timestamp"), "txt": m.get("caption") or "",
+                                  "url": m.get("permalink"), "eng": (m.get("like_count") or 0) + 2 * (m.get("comments_count") or 0),
+                                  "autor": None})
+        except Exception as e:
+            print("hashtag", tag, e)
+    for user in CFG["instagram_criadores"]:
+        try:
+            q = f"business_discovery.username({user}){{media.limit(25){{{fields}}}}}"
+            for m in get(f"{base}/{uid}", {"fields": q, "access_token": tok})["business_discovery"]["media"]["data"]:
+                posts.append({"src": "ig", "id": m["id"], "t": m.get("timestamp"), "txt": m.get("caption") or "",
+                              "url": m.get("permalink"), "eng": (m.get("like_count") or 0) + 2 * (m.get("comments_count") or 0),
+                              "autor": user.lower()})
+        except Exception as e:
+            print("criador", user, e)
+    print("instagram:", len(posts), "posts")
+    return posts
+
+
+def youtube():
+    key = ENV("YT_KEY")
+    if not key:
+        print("youtube: sem chave, pulando"); return []
+    after = (NOW - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    vids = {}
+    for q in CFG["youtube_buscas"]:
+        try:
+            r = get("https://www.googleapis.com/youtube/v3/search", {"part": "snippet", "q": q, "type": "video", "regionCode": "BR",
+                    "relevanceLanguage": "pt", "publishedAfter": after, "maxResults": 50, "key": key})
+            for it in r.get("items", []):
+                s = it["snippet"]
+                vids[it["id"]["videoId"]] = {"src": "yt", "id": it["id"]["videoId"], "t": s["publishedAt"],
+                                             "txt": s["title"] + " " + s.get("description", ""), "autor": s["channelId"],
+                                             "url": "https://youtu.be/" + it["id"]["videoId"], "eng": 0}
+        except Exception as e:
+            print("youtube", q, e)
+    ids = list(vids)
+    for i in range(0, len(ids), 50):
+        try:
+            for it in get("https://www.googleapis.com/youtube/v3/videos", {"part": "statistics", "id": ",".join(ids[i:i + 50]), "key": key})["items"]:
+                st = it["statistics"]
+                vids[it["id"]]["eng"] = int(st.get("likeCount", 0)) + 2 * int(st.get("commentCount", 0)) + int(st.get("viewCount", 0)) // 100
+        except Exception as e:
+            print("youtube stats", e)
+    print("youtube:", len(vids), "vídeos")
+    return list(vids.values())
+
+
+def tiktok_links():
+    url, key = ENV("SUPABASE_URL"), ENV("SUPABASE_ANON_KEY")
+    if not (url and key):
+        print("tiktok: sem supabase, pulando"); return []
+    since = (NOW - timedelta(days=30)).isoformat()
+    req = urllib.request.Request(f"{url}/rest/v1/links?select=id,place_k,url,created_at&created_at=gte.{since}",
+                                 headers={"apikey": key, "Authorization": "Bearer " + key})
+    rows = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    out = []
+    for r in rows:
+        autor = None
+        try:  # oEmbed público do TikTok: título e autor, sem chave
+            o = get("https://www.tiktok.com/oembed", {"url": r["url"]})
+            autor = o.get("author_unique_id") or o.get("author_name")
+        except Exception:
+            pass
+        out.append({"src": "tt", "id": "tt" + str(r["id"]), "t": r["created_at"], "txt": "", "url": r["url"],
+                    "eng": 10, "autor": autor, "k": [r["place_k"]]})
+    print("tiktok (usuários):", len(out), "links")
+    return out
+
+
+def fotos(hype):
+    """Fotos recentes do Instagram do próprio lugar, para os lugares em alta."""
+    tok, uid = ENV("IG_TOKEN"), ENV("IG_USER_ID")
+    if not (tok and uid):
+        return
+    base = f"https://graph.facebook.com/{CFG['graph_versao']}"
+    top = sorted((p for p in PLACES if p.get("ig") and str(p["k"]) in hype), key=lambda p: -hype[str(p["k"])]["hype"])
+    for p in top[:CFG["fotos_top_lugares"]]:
+        try:
+            q = f"business_discovery.username({p['ig']}){{followers_count,media.limit(9){{media_url,thumbnail_url,permalink,media_type}}}}"
+            bd = get(f"{base}/{uid}", {"fields": q, "access_token": tok})["business_discovery"]
+            h = hype[str(p["k"])]
+            h["seg"] = bd.get("followers_count")
+            h["fotos"] = [{"u": m.get("thumbnail_url") or m.get("media_url"), "l": m["permalink"]}
+                          for m in bd["media"]["data"] if (m.get("thumbnail_url") or m.get("media_url"))][:6]
+        except Exception as e:
+            print("fotos", p["ig"], e)
+
+
+# ---------- índice ----------
+def score(ms):
+    raw = sum(math.log1p(m["eng"]) + 1 for m in ms)
+    raw *= 1 + 0.3 * max(0, len({m["autor"] for m in ms if m["autor"]}) - 1)
+    return round(100 * (1 - math.exp(-raw / 40)))
+
+
+def main():
+    mentions = json.load(open(MENTIONS_F, encoding="utf-8")) if os.path.exists(MENTIONS_F) else []
+    known = {m["id"] for m in mentions}
+    novos = [p for p in instagram() + youtube() + tiktok_links() if p["id"] not in known and p.get("t")]
+    sem = []
+    for p in novos:
+        if "k" not in p:
+            p["k"] = sorted(match(p["txt"]))
+            if not p["k"] and p["txt"]:
+                sem.append((p["id"], p["txt"]))
+    g = gemini_match(sem)
+    for p in novos:
+        if p["id"] in g:
+            p["k"] = sorted(g[p["id"]])
+    for p in novos:
+        if p["k"]:
+            mentions.append({k: p[k] for k in ("src", "id", "t", "url", "eng", "autor", "k")})
+    corte = NOW - timedelta(days=30)
+    mentions = [m for m in mentions if ts(m["t"]) >= corte]
+    print("menções novas com lugar:", sum(1 for p in novos if p["k"]), "| total 30 dias:", len(mentions))
+
+    per = {}
+    for m in mentions:
+        for k in m["k"]:
+            per.setdefault(str(k), []).append(m)
+    hype = {}
+    for k, ms in per.items():
+        d = lambda m: (NOW - ts(m["t"])).days
+        w1 = [m for m in ms if d(m) < 7]
+        w0 = [m for m in ms if 7 <= d(m) < 14]
+        s1, s0 = score(w1), score(w0)
+        cnt = lambda src: sum(1 for m in w1 if m["src"] == src)
+        hype[k] = {"hype": s1, "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"),
+                   "cr": len({m["autor"] for m in w1 if m["autor"]}),
+                   "posts": [m["url"] for m in sorted(w1, key=lambda m: -m["eng"])[:3]],
+                   "serie": [score([m for m in ms if 7 * i <= d(m) < 7 * (i + 1)]) for i in range(4)][::-1]}
+    hype = {k: v for k, v in hype.items() if v["hype"] > 0 or v["delta"] != 0}
+    fotos(hype)
+    json.dump(mentions, open(MENTIONS_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    json.dump({"atualizado": NOW.isoformat(timespec="minutes"), "lugares": hype},
+              open(HYPE_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    print("lugares com hype:", len(hype))
+
+
+if __name__ == "__main__":
+    main()

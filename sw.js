@@ -1,10 +1,10 @@
 // Service worker do Bora: permite instalar o app no celular e abrir sem internet (exceto o mapa).
 // Página e arquivos vêm da rede quando há conexão (versão mais nova) e do aparelho quando não há.
 // Mude VERSION a cada publicação.
-const VERSION = '2026-12-05-1';
+const VERSION = '2026-12-05-3';
 const CACHE = 'bora-' + VERSION;
 const SHELL = [
-  './', './index.html', './app.js', './data.js', './manifest.webmanifest',
+  './', './index.html', './app.js', './config.js', './data/places.json', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png', './icons/favicon-32.png'
 ];

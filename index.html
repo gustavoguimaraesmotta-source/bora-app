@@ -106,6 +106,33 @@ h3{font-size:17px;margin:18px 0 8px}
 .acts .pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .pick{background:var(--mus);color:#1b1512;border-radius:12px;padding:8px 12px;font-weight:600;font-size:14px;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px;align-items:center}
 .pick button{border:0;background:#1b1512;color:#fff;border-radius:999px;padding:6px 12px;font-weight:800;min-height:36px}
+.locate{position:absolute;z-index:500;right:10px;top:92px;width:44px;height:44px;border-radius:10px;border:0;background:var(--card);box-shadow:0 2px 8px rgba(0,0,0,.2);display:grid;place-items:center}
+.locate svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round}
+#loading{position:absolute;z-index:600;left:50%;top:40%;transform:translate(-50%,-50%);background:var(--card);padding:12px 18px;border-radius:12px;box-shadow:0 4px 16px rgba(0,0,0,.2);font-weight:600}
+.links{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0 0;font-size:14px}
+.links a{color:var(--red);font-weight:600}
+.nohype{background:var(--soft);border-radius:14px;padding:14px;color:var(--mut);font-size:15px}
+.form{display:grid;gap:10px}
+.form .q{font-weight:600;font-size:14px}
+.form .seg{margin:0}
+.form label.chip{display:inline-flex;align-items:center;cursor:pointer}
+.form label.chip input{position:absolute;opacity:0;pointer-events:none}
+.form label.chip:has(input:checked){background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.form label.chip:has(input:focus-visible){outline:3px solid var(--mus)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:14px}
+.form input[type=number],.form input[type=url],.vote-card input:not([type=checkbox]){width:100%;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);min-height:46px;margin-top:4px}
+.big-btn{width:100%;min-height:48px;border:0;border-radius:14px;background:var(--red);color:#fff;font-weight:800;margin-top:8px}
+.dish img{width:140px;height:140px;object-fit:cover;border-radius:12px;display:block;background:var(--soft)}
+#vote{position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.45);display:none;place-items:center;padding:16px}
+#vote.open{display:grid}
+.vote-card{position:relative;background:var(--card);border-radius:20px;padding:20px;width:min(460px,100%);max-height:90dvh;overflow:auto}
+.vote-card .x{top:12px;right:12px}
+.vopt{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);padding:10px 0}
+.vopt b{display:block}
+.share{display:flex;gap:8px;margin:10px 0 14px}
+.share button{border:0;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:800;padding:0 14px;min-height:46px}
+#toast{position:fixed;z-index:1200;left:50%;bottom:90px;transform:translate(-50%,20px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;width:max-content;max-width:90vw}
+#toast.on{opacity:1;transform:translate(-50%,0)}
 @media(min-width:900px){
   body{grid-template-columns:400px minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);grid-template-areas:"head head" "filt filt" "nav map" "panel map"}
   #v-map{grid-area:map;display:block!important}
@@ -128,6 +155,8 @@ h3{font-size:17px;margin:18px 0 8px}
 <section class="view" id="v-map">
   <div id="map"></div>
   <div class="legend">número no pin = índice de hype</div>
+  <button class="locate" id="locate" aria-label="Minha localização"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  <div id="loading">Carregando lugares…</div>
   <button class="fab" id="decide">Decide pra mim</button>
 </section>
 
@@ -135,12 +164,13 @@ h3{font-size:17px;margin:18px 0 8px}
   <h2>O que está bombando</h2>
   <div class="seg" id="rankSeg"></div>
   <div id="rankList"></div>
-  <p class="note">Lugares e números de exemplo. Na versão real, o índice vem do robô que lê Instagram, YouTube, TikTok, matérias e avaliações do Google.</p>
+  <p class="note" id="rankNote"></p>
+  <p class="note">O índice de hype vem de um robô que lê, todo dia, posts do Instagram, vídeos do YouTube e links do TikTok enviados pela galera.</p>
 </div></section>
 
 <section class="view" id="v-search"><div class="pad">
   <h2>Buscar</h2>
-  <input class="search" id="q" type="search" placeholder="Prato, lugar, bairro ou vibe" autocomplete="off">
+  <input class="search" id="q" type="search" placeholder="Nome, rua, bairro ou tipo de lugar" autocomplete="off">
   <div class="seg" id="sugg"></div>
   <div id="searchList"></div>
 </div></section>
@@ -158,9 +188,11 @@ h3{font-size:17px;margin:18px 0 8px}
 </nav>
 
 <div id="sheet" role="dialog" aria-modal="false" aria-label="Detalhes do lugar"></div>
+<div id="vote" role="dialog" aria-label="Votação em grupo"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="data.js"></script>
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

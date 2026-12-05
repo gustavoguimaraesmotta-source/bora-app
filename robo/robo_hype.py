@@ -20,6 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CFG = json.load(open(os.path.join(ROOT, "robo", "config.json"), encoding="utf-8"))
 PLACES = json.load(open(os.path.join(ROOT, "data", "places.json"), encoding="utf-8"))
 MENTIONS_F = os.path.join(ROOT, "data", "mentions.json")
+VISTOS_F = os.path.join(ROOT, "data", "vistos.json")  # posts já analisados sem lugar: não gasta a IA de novo
 HYPE_F = os.path.join(ROOT, "data", "hype.json")
 NOW = datetime.now(timezone.utc)
 
@@ -163,7 +164,10 @@ def lugar_por_nome(nome):
     return match(nome)
 
 
-def gemini_match(texts, lote_tam=15, max_lotes=8):
+ANALISADOS = []  # ids que a IA leu de verdade (lote sem falha)
+
+
+def gemini_match(texts, lote_tam=15, max_lotes=20):
     """Pede pro Gemini o nome do lugar citado em cada legenda sem match direto."""
     if not ENV("GEMINI_KEY") or not texts:
         return {}
@@ -178,6 +182,7 @@ def gemini_match(texts, lote_tam=15, max_lotes=8):
         try:
             arr = json.loads(gemini(prompt, json_out=True))
             ok += 1
+            ANALISADOS.extend(pid for pid, _ in lote)
             for o in arr:
                 if o.get("lugar") and 0 <= int(o["i"]) < len(lote):
                     ks = lugar_por_nome(o["lugar"])
@@ -229,7 +234,7 @@ def youtube():
     key = ENV("YT_KEY")
     if not key:
         print("youtube: sem chave, pulando"); return []
-    after = (NOW - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    after = (NOW - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
     vids = {}
     for q in CFG["youtube_buscas"]:
         try:
@@ -296,8 +301,14 @@ def fotos(hype):
 
 
 # ---------- índice ----------
-def score(ms):
-    raw = sum(math.log1p(m["eng"]) + 1 for m in ms)
+def peso(m):
+    """Post da semana vale 1; de 1 a 2 semanas, 0,5; mais velho (até 30 dias), 0,25."""
+    d = (NOW - ts(m["t"])).days
+    return 1 if d < 7 else 0.5 if d < 14 else 0.25
+
+
+def score(ms, w=lambda m: 1):
+    raw = sum(w(m) * (math.log1p(m["eng"]) + 1) for m in ms)
     raw *= 1 + 0.3 * max(0, len({m["autor"] for m in ms if m["autor"]}) - 1)
     return round(100 * (1 - math.exp(-raw / 12)))
 
@@ -319,7 +330,8 @@ def checar_chaves():
 def main():
     checar_chaves()
     mentions =json.load(open(MENTIONS_F, encoding="utf-8")) if os.path.exists(MENTIONS_F) else []
-    known = {m["id"] for m in mentions}
+    vistos = json.load(open(VISTOS_F, encoding="utf-8")) if os.path.exists(VISTOS_F) else {}
+    known = {m["id"] for m in mentions} | set(vistos)
     coletados = []
     for fonte in (instagram, youtube, tiktok_links):
         try:
@@ -342,6 +354,12 @@ def main():
             mentions.append({k: p[k] for k in ("src", "id", "t", "url", "eng", "autor", "k")})
     corte = NOW - timedelta(days=30)
     mentions = [m for m in mentions if ts(m["t"]) >= corte]
+    tpost = {p["id"]: p["t"] for p in novos}
+    for pid in ANALISADOS:
+        if pid in tpost and pid not in g:
+            vistos[pid] = tpost[pid]
+    vistos = {pid: t for pid, t in vistos.items() if ts(t) >= corte - timedelta(days=5)}
+    json.dump(vistos, open(VISTOS_F, "w", encoding="utf-8"), separators=(",", ":"))
     print("menções novas com lugar:", sum(1 for p in novos if p["k"]), "| total 30 dias:", len(mentions))
 
     per = {}
@@ -353,11 +371,12 @@ def main():
         d = lambda m: (NOW - ts(m["t"])).days
         w1 = [m for m in ms if d(m) < 7]
         w0 = [m for m in ms if 7 <= d(m) < 14]
+        # hype = últimos 30 dias, com a semana atual pesando mais; delta = esta semana contra a anterior
         s1, s0 = score(w1), score(w0)
-        cnt = lambda src: sum(1 for m in w1 if m["src"] == src)
-        hype[k] = {"hype": s1, "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"),
-                   "cr": len({m["autor"] for m in w1 if m["autor"]}),
-                   "posts": [m["url"] for m in sorted(w1, key=lambda m: -m["eng"])[:3]],
+        cnt = lambda src: sum(1 for m in ms if m["src"] == src)
+        hype[k] = {"hype": score(ms, peso), "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"),
+                   "cr": len({m["autor"] for m in ms if m["autor"]}),
+                   "posts": [m["url"] for m in sorted(ms, key=lambda m: (-peso(m), -m["eng"]))[:3]],
                    "serie": [score([m for m in ms if 7 * i <= d(m) < 7 * (i + 1)]) for i in range(4)][::-1]}
     hype = {k: v for k, v in hype.items() if v["hype"] > 0 or v["delta"] != 0}
     fotos(hype)

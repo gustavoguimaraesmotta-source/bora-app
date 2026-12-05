@@ -21,7 +21,7 @@ Depois de configurar, rode o robô em **Actions > Robô de hype > Run workflow**
 
 > O Gemini Plus (do app) não dá acesso à API; essa chave é do plano grátis da API, que é separado e não pede cartão.
 
-## 3. YouTube: vídeos e Shorts sobre lugares de BH
+## 3. YouTube: vídeos e Shorts sobre lugares de BH ✅ feito
 1. Em https://console.cloud.google.com crie um projeto (não precisa ativar faturamento).
 2. **APIs e serviços > Biblioteca**: ative a **YouTube Data API v3**.
 3. **Credenciais > Criar credenciais > Chave de API**.

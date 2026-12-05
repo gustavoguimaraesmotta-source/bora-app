@@ -181,7 +181,7 @@ function open(k, fly) {
     </div>
     ${h ? `<div class="hype"><div class="big">${h.hype}</div>
       <div><p><b>Índice de hype</b>, ${d}.${r.valeu != null && r.n_valeu >= 3 ? ` ${r.valeu}% disseram que valeu o hype.` : ''}</p>${h.serie && h.serie.length > 1 ? spark(h.serie) + '<p style="opacity:.8;font-size:12px">últimas 4 semanas</p>' : ''}</div></div>
-      <h3>De onde vem o hype (7 dias)</h3>
+      <h3>De onde vem o hype (30 dias)</h3>
       ${[['Posts no Instagram', h.ig], ['Vídeos no YouTube', h.yt], ['Vídeos do TikTok enviados', h.tt]].map(([n, v]) => `<div class="bar"><span>${n}</span><i style="width:${Math.max(3, v / mx * 100)}%"></i><em>${v}</em></div>`).join('')}
       ${h.cr ? `<p class="meta" style="margin:6px 0 0">${h.cr} perfis diferentes falaram do lugar.</p>` : ''}
       ${(h.posts || []).length ? `<div class="links">${h.posts.map((u, i) => safeUrl(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener">Post ${i + 1}</a>` : '').join('')}</div>` : ''}`

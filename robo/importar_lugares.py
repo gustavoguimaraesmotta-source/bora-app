@@ -83,12 +83,17 @@ frans cafe|nespresso|montana grill|griletto|vivenda do camarao|gendai|koni|koni 
 the fifties|johnny rockets|hard rock cafe|tgi fridays|patroni|lugano|chocolates lugano|dengo|bacio di latte|
 mais1 cafe|mais 1 cafe|cheirin bao|cheirinho bao|dunkin|dunkin donuts|krispy kreme|cinnabon|taco bell|wendys|
 carls jr|bullguer|china box|pizza prime|ofner|bauducco""".replace("\n", "").split("|"))
-BIG_CHAIN_MIN = 5  # mesmo nome em 5+ endereços de BH = rede grande (restaurante local com 2 ou 3 casas continua)
+# Não conta repetição de nome: "Bar do João" são bares diferentes, e casas de BH com várias unidades continuam.
 
 
 def name_key(name):
     s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", s.replace("'", ""))).strip()
+
+
+def is_franquia(name):
+    k = name_key(name)
+    return any(k == f or k.startswith(f + " ") for f in FRANQUIAS)
 
 
 def is_chain_brand(p):
@@ -130,7 +135,7 @@ def main(src="places.geojson", out="data/places.json"):
         name = names.get("primary") if isinstance(names, dict) else None
         if not name:
             continue
-        if any("fast_food" in c for c in cands) or name_key(name) in FRANQUIAS or is_chain_brand(p):
+        if any("fast_food" in c for c in cands) or is_franquia(name) or is_chain_brand(p):
             fora["franquia/fast food"] = fora.get("franquia/fast food", 0) + 1
             continue
         lng, lat = ft["geometry"]["coordinates"][:2]
@@ -153,14 +158,7 @@ def main(src="places.geojson", out="data/places.json"):
             "tel": first(p.get("phones")),
             "conf": round(p.get("confidence") or 0, 2),
         })
-    # rede grande: o mesmo nome em muitos endereços
-    cont = {}
-    for x in places:
-        cont[name_key(x["n"])] = cont.get(name_key(x["n"]), 0) + 1
-    redes = {n for n, c in cont.items() if c >= BIG_CHAIN_MIN}
-    fora["rede (5+ unidades)"] = sum(1 for x in places if name_key(x["n"]) in redes)
-    places = [x for x in places if name_key(x["n"]) not in redes]
-    print("fora do app:", fora, "| redes:", sorted(redes)[:40])
+    print("fora do app:", fora)
     places.sort(key=lambda x: x["k"])
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:

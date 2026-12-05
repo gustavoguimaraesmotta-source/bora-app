@@ -61,3 +61,10 @@ create policy "criar grupo" on grupos for insert with check (true);
 create policy "ler votos" on votos for select using (true);
 create policy "votar" on votos for insert with check (true);
 create policy "mudar voto" on votos for update using (true) with check (true);
+
+-- Permissões (projetos novos do Supabase não liberam as tabelas automaticamente)
+grant usage on schema public to anon, authenticated;
+grant select, insert on links, avaliacoes, grupos to anon, authenticated;
+grant select, insert, update on votos to anon, authenticated;
+grant select on resumo to anon, authenticated;
+grant usage on all sequences in schema public to anon, authenticated;

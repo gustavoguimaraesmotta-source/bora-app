@@ -202,7 +202,7 @@ def tiktok_links():
     url, key = ENV("SUPABASE_URL"), ENV("SUPABASE_ANON_KEY")
     if not (url and key):
         print("tiktok: sem supabase, pulando"); return []
-    since = (NOW - timedelta(days=30)).isoformat()
+    since = urllib.parse.quote((NOW - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"))
     req = urllib.request.Request(f"{url}/rest/v1/links?select=id,place_k,url,created_at&created_at=gte.{since}",
                                  headers={"apikey": key, "Authorization": "Bearer " + key})
     rows = json.loads(urllib.request.urlopen(req, timeout=30).read())
@@ -264,7 +264,13 @@ def main():
     checar_chaves()
     mentions =json.load(open(MENTIONS_F, encoding="utf-8")) if os.path.exists(MENTIONS_F) else []
     known = {m["id"] for m in mentions}
-    novos = [p for p in instagram() + youtube() + tiktok_links() if p["id"] not in known and p.get("t")]
+    coletados = []
+    for fonte in (instagram, youtube, tiktok_links):
+        try:
+            coletados += fonte()
+        except Exception as e:  # uma fonte com problema não derruba as outras
+            print(fonte.__name__, "falhou:", e)
+    novos = [p for p in coletados if p["id"] not in known and p.get("t")]
     sem = []
     for p in novos:
         if "k" not in p:

@@ -13,7 +13,7 @@ Cada fonte só roda se a chave dela estiver configurada (GitHub > Settings > Sec
   SUPABASE_URL, SUPABASE_ANON_KEY -> links do TikTok enviados no app
 Sem nenhuma chave, ele só recalcula o hype com o que já tem.
 """
-import json, math, os, re, time, unicodedata, urllib.parse, urllib.request
+import json, math, os, re, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,7 +22,21 @@ PLACES = json.load(open(os.path.join(ROOT, "data", "places.json"), encoding="utf
 MENTIONS_F = os.path.join(ROOT, "data", "mentions.json")
 HYPE_F = os.path.join(ROOT, "data", "hype.json")
 NOW = datetime.now(timezone.utc)
-ENV = os.environ.get
+
+# Supabase: URL e chave pública vêm do config.js do app (não são segredos)
+_PUB = {}
+try:
+    _cfg = open(os.path.join(ROOT, "config.js"), encoding="utf-8").read()
+    for _k, _envk in (("supabaseUrl", "SUPABASE_URL"), ("supabaseAnonKey", "SUPABASE_ANON_KEY")):
+        _m = re.search(_k + r"\s*:\s*'([^']*)'", _cfg)
+        if _m and _m.group(1):
+            _PUB[_envk] = _m.group(1)
+except OSError:
+    pass
+
+
+def ENV(k):
+    return os.environ.get(k) or _PUB.get(k)
 
 
 def get(url, params=None, timeout=30):
@@ -33,8 +47,8 @@ def get(url, params=None, timeout=30):
         return json.loads(r.read().decode("utf-8"))
 
 
-def post(url, body, timeout=60):
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+def post(url, body, timeout=60, headers=None):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
@@ -67,22 +81,52 @@ def match(text):
     return found
 
 
+GEMINI = "https://generativelanguage.googleapis.com/v1beta"
+_MODEL = []
+
+
+def gemini_model():
+    """O modelo de config.json se existir; senão o 'flash' estável mais novo disponível pra chave."""
+    if _MODEL:
+        return _MODEL[0]
+    req = urllib.request.Request(GEMINI + "/models?pageSize=1000", headers={"x-goog-api-key": ENV("GEMINI_KEY")})
+    names = [m["name"].split("/")[-1] for m in json.loads(urllib.request.urlopen(req, timeout=30).read()).get("models", [])
+             if "generateContent" in m.get("supportedGenerationMethods", [])]
+    pref = CFG.get("gemini_modelo")
+    if pref and pref in names:
+        pick = pref
+    else:
+        bad = ("lite", "image", "tts", "live", "audio", "preview", "exp", "thinking")
+        flash = [n for n in names if "flash" in n and not any(b in n for b in bad)] or [n for n in names if "flash" in n] or names
+
+        def ver(n):
+            m = re.search(r"(\d+(?:\.\d+)?)", n)
+            return float(m.group(1)) if m else 0
+        pick = sorted(flash, key=lambda n: (ver(n), "latest" in n), reverse=True)[0]
+    _MODEL.append(pick)
+    return pick
+
+
+def gemini(prompt, json_out=False):
+    body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0}}
+    if json_out:
+        body["generationConfig"]["responseMimeType"] = "application/json"
+    r = post(f"{GEMINI}/models/{gemini_model()}:generateContent", body, headers={"x-goog-api-key": ENV("GEMINI_KEY")})
+    return r["candidates"][0]["content"]["parts"][0]["text"]
+
+
 def gemini_match(texts):
     """Pede pro Gemini o nome do lugar citado em cada legenda sem match direto."""
-    key = ENV("GEMINI_KEY")
-    if not key or not texts:
+    if not ENV("GEMINI_KEY") or not texts:
         return {}
     out = {}
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{CFG['gemini_modelo']}:generateContent?key={key}"
     for i in range(0, len(texts), 25):
         lote = texts[i:i + 25]
         prompt = ("Para cada legenda de post sobre comida em " + CFG["cidade"] + ", diga o nome do restaurante, bar ou café "
                   "citado, ou null se nenhum. Responda só um JSON: lista de objetos {\"i\": numero, \"lugar\": nome ou null}.\n\n" +
                   "\n".join(f"{j}: {t[:500]}" for j, (_, t) in enumerate(lote)))
         try:
-            r = post(url, {"contents": [{"parts": [{"text": prompt}]}],
-                           "generationConfig": {"responseMimeType": "application/json", "temperature": 0}})
-            arr = json.loads(r["candidates"][0]["content"]["parts"][0]["text"])
+            arr = json.loads(gemini(prompt, json_out=True))
             for o in arr:
                 if o.get("lugar") and 0 <= int(o["i"]) < len(lote):
                     ks = match(o["lugar"])
@@ -208,11 +252,12 @@ def checar_chaves():
                       "gemini": bool(ENV("GEMINI_KEY")), "supabase": bool(ENV("SUPABASE_URL") and ENV("SUPABASE_ANON_KEY"))})
     if ENV("GEMINI_KEY"):
         try:
-            r = post(f"https://generativelanguage.googleapis.com/v1beta/models/{CFG['gemini_modelo']}:generateContent?key={ENV('GEMINI_KEY')}",
-                     {"contents": [{"parts": [{"text": "Responda só: ok"}]}]})
-            print("gemini: chave OK, resposta:", r["candidates"][0]["content"]["parts"][0]["text"].strip()[:20])
+            resp = gemini("Responda só: ok").strip()[:20]
+            print("gemini: chave OK, modelo", gemini_model(), "respondeu:", resp)
+        except urllib.error.HTTPError as e:
+            print("gemini: ERRO", e.code, e.read().decode("utf-8", "ignore")[:300])
         except Exception as e:
-            print("gemini: ERRO na chave ou no modelo:", e)
+            print("gemini: ERRO:", e)
 
 
 def main():

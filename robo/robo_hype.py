@@ -73,7 +73,8 @@ emporio cantina adega espaco point ponto praca rua esquina canto cantinho recant
 mercado feira sushi japones temaki pastel pastelaria churrasco churrascaria grill burgueria lanches lanche
 gelato gelateria brunch bistro bistrot pub cervejaria cerveja beer drinks drink lounge club real rei rainha
 ouro novo nova velho velha grande pequeno central centro brasil bh belo horizonte agua boca clube amigos
-segredo vida amor familia sol lua estrela paraiso jardim arte""".split())
+segredo vida amor familia sol lua estrela paraiso jardim arte brasa fogo lenha forno mais best top house fim
+jose maria joao fe brigadeiro acaiteria brasileirao beverly hills garden prime gourmet delicia delicias""".split())
 
 # Redes e marcas grandes: vídeo sobre a marca não é sobre uma loja de BH
 REDES = {"starbucks", "mcdonald s", "mcdonalds", "burger king", "subway", "outback", "cacau show", "kopenhagen", "bob s",

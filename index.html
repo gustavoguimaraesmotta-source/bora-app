@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bora</title>
+<meta name="description" content="Descubra onde comer e beber pelo que está viralizando nas redes.">
+<meta name="theme-color" content="#f2442e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bora">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: rolê de sexta, direto e animado, mas útil como um app de verdade
+   IDEA: o mapa da cidade marcado com caneta: número = quanto o lugar está bombando
+   PICTURE: mapa real de BH ocupando a tela, pins com o índice de hype
+   COLOUR and TYPE: vermelho ketchup dominante, mostarda de apoio, tinta quase preta; Archivo 800/400
+   LAYOUT: celular = abas embaixo (Mapa, Ranking, Buscar, Salvos); desktop = painel à esquerda + mapa */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141110);--ink:light-dark(#1b1512,#f3ede6);--mut:light-dark(#6d625a,#a99e94);--line:light-dark(#ece6df,#2c2623);--card:light-dark(#fff,#1e1a18);--soft:light-dark(#f6f2ed,#221d1a);--red:#f2442e;--mus:#ffc531;--safe-b:env(safe-area-inset-bottom,0px)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow:hidden;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"head" "filt" "main" "nav";height:100dvh}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--mus);outline-offset:2px}
+header{grid-area:head;background:var(--red);color:#fff;display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 10px}
+.logo{font-weight:800;font-size:28px;letter-spacing:-.04em;line-height:1}
+.logo i{font-style:normal;color:var(--mus)}
+.city{font-size:14px;opacity:.9;margin-right:auto}
+#install{display:none;background:#fff;color:var(--red);border:0;border-radius:999px;padding:8px 14px;font-weight:800;font-size:14px;min-height:40px}
+.filters{grid-area:filt;display:flex;gap:8px;overflow-x:auto;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--bg);scrollbar-width:none}
+.filters::-webkit-scrollbar{display:none}
+.chip{flex:none;border:1.5px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;font-size:14px;font-weight:600;min-height:38px;white-space:nowrap}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--c)}
+.sep{flex:none;width:1px;background:var(--line);margin:4px 2px}
+.view{grid-area:main;display:none;overflow:auto}
+body[data-v=map] #v-map,body[data-v=rank] #v-rank,body[data-v=search] #v-search,body[data-v=saved] #v-saved{display:block}
+#v-map{position:relative;overflow:hidden}
+#map{position:absolute;inset:0;background:var(--soft)}
+nav{grid-area:nav;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--bg);padding-bottom:var(--safe-b)}
+nav button{border:0;background:none;padding:8px 4px 6px;display:grid;justify-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--mut);min-height:56px}
+nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav button.on{color:var(--red)}
+.pad{padding:16px}
+h2{font-size:24px;line-height:1.1;margin:4px 0 12px;letter-spacing:-.02em}
+.seg{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:12px 0}
+.row .n{font-weight:800;font-size:26px;color:var(--mut);text-align:center}
+.row:nth-child(-n+3) .n{color:var(--red)}
+.row b{display:block;font-size:17px;line-height:1.25}
+.meta{font-size:14px;color:var(--mut)}
+.score{text-align:right;font-weight:800;font-size:20px;white-space:nowrap}
+.score small{display:block;font-size:13px;font-weight:600}
+.up{color:#1f9d55}.down{color:#d33}
+.empty{color:var(--mut);padding:24px 0;text-align:center}
+.search{width:100%;font-size:17px;padding:12px 16px;border:1.5px solid var(--line);border-radius:14px;background:var(--card);min-height:48px;margin-bottom:12px}
+.note{font-size:13px;color:var(--mut);margin-top:16px}
+/* pins */
+.pin{width:38px;height:48px;position:relative;filter:drop-shadow(0 3px 3px rgba(0,0,0,.3))}
+.pin::before{content:"";position:absolute;left:3px;top:0;width:32px;height:32px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);transform-origin:center;background:var(--c);border:2.5px solid #fff;top:3px}
+.pin b{position:absolute;left:0;right:0;top:9px;text-align:center;color:#fff;font:800 14px Archivo,sans-serif}
+.pin.hot::after{content:"";position:absolute;left:-3px;top:-3px;width:44px;height:44px;border-radius:50%;border:3px solid var(--red);animation:pulse 1.8s ease-out infinite;z-index:-1}
+.pin.sel::before{background:var(--ink);border-color:var(--mus)}
+@keyframes pulse{from{transform:scale(.6);opacity:1}to{transform:scale(1.4);opacity:0}}
+@media(prefers-reduced-motion:reduce){.pin.hot::after{animation:none;opacity:.6}}
+.fab{position:absolute;z-index:500;left:50%;transform:translateX(-50%);bottom:16px;background:var(--mus);color:#1b1512;border:0;border-radius:999px;padding:12px 22px;font-weight:800;font-size:16px;box-shadow:0 6px 18px rgba(0,0,0,.25);min-height:48px;white-space:nowrap}
+.legend{position:absolute;z-index:500;left:12px;top:12px;background:var(--card);border-radius:10px;padding:6px 10px;font-size:13px;color:var(--mut);box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.leaflet-container{font-family:inherit}
+.leaflet-tile-pane{filter:saturate(.55) contrast(.95)}
+@media(prefers-color-scheme:dark){.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) saturate(.4) brightness(.9)}}
+:root[data-theme=light] .leaflet-tile-pane{filter:saturate(.55) contrast(.95)}
+/* ficha */
+#sheet{position:fixed;z-index:1000;left:0;right:0;bottom:0;max-height:82dvh;overflow:auto;background:var(--card);border-radius:22px 22px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.25);transform:translateY(105%);transition:transform .25s ease;padding:0 18px calc(18px + var(--safe-b))}
+#sheet.open{transform:none}
+.grab{position:sticky;top:0;background:var(--card);padding:10px 0 6px;display:flex;justify-content:space-between;align-items:center;z-index:2}
+.grab span{width:44px;height:5px;border-radius:9px;background:var(--line);margin:auto}
+.x{border:0;background:var(--soft);border-radius:50%;width:40px;height:40px;font-size:20px;line-height:1;position:absolute;right:0;top:6px}
+.tag{display:inline-block;background:var(--soft);border-radius:8px;padding:3px 9px;font-size:13px;margin:0 4px 4px 0}
+.cat{color:var(--c);font-weight:800;font-size:14px}
+.sheet-h{font-size:28px;line-height:1.05;margin:2px 0 6px;letter-spacing:-.02em;padding-right:44px;text-wrap:balance}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.facts div{background:var(--soft);border-radius:12px;padding:8px 10px}
+.facts b{display:block;font-size:17px;white-space:nowrap}
+.facts span{font-size:12px;color:var(--mut)}
+.hype{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;background:var(--red);color:#fff;border-radius:16px;padding:14px}
+.hype .big{font-size:46px;font-weight:800;line-height:1}
+.hype p{margin:0;font-size:14px}
+.hype svg{width:100%;height:44px;display:block;margin-top:6px}
+h3{font-size:17px;margin:18px 0 8px}
+.bar{display:grid;grid-template-columns:150px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.bar i{display:block;height:10px;border-radius:5px;background:var(--red)}
+.bar em{font-style:normal;text-align:right;font-weight:600}
+.menu{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.dish{flex:none;width:140px;scroll-snap-align:start}
+.dish .ph{height:96px;border-radius:12px;background:linear-gradient(135deg,var(--c),color-mix(in srgb,var(--c) 55%,#000));display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px;opacity:.9}
+.dish b{display:block;font-size:14px;margin-top:6px;line-height:1.25}
+.dish span{font-size:14px;color:var(--mut);white-space:nowrap}
+.acts{display:flex;gap:8px;margin-top:18px}
+.acts button,.acts a{flex:1;min-height:48px;border-radius:14px;border:1.5px solid var(--line);background:var(--card);font-weight:800;display:grid;place-items:center;text-decoration:none;color:inherit}
+.acts .pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pick{background:var(--mus);color:#1b1512;border-radius:12px;padding:8px 12px;font-weight:600;font-size:14px;margin-bottom:6px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.pick button{border:0;background:#1b1512;color:#fff;border-radius:999px;padding:6px 12px;font-weight:800;min-height:36px}
+@media(min-width:900px){
+  body{grid-template-columns:400px minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);grid-template-areas:"head head" "filt filt" "nav map" "panel map"}
+  #v-map{grid-area:map;display:block!important}
+  #v-rank,#v-search,#v-saved{grid-area:panel;display:none!important;border-right:1px solid var(--line)}
+  body[data-p=rank] #v-rank,body[data-p=search] #v-search,body[data-p=saved] #v-saved{display:block!important}
+  nav{grid-template-columns:repeat(3,1fr);border-top:0;border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:0}
+  nav button[data-v=map]{display:none}
+  #sheet{left:auto;right:20px;bottom:20px;top:140px;width:400px;max-height:none;border-radius:22px;transform:translateX(120%)}
+}
+</style>
+</head>
+<body data-v="map" data-p="rank">
+<header>
+  <div class="logo">bora<i>.</i></div>
+  <div class="city">Belo Horizonte</div>
+  <button id="install">Instalar app</button>
+</header>
+<div class="filters" id="filters"></div>
+
+<section class="view" id="v-map">
+  <div id="map"></div>
+  <div class="legend">número no pin = índice de hype</div>
+  <button class="fab" id="decide">Decide pra mim</button>
+</section>
+
+<section class="view" id="v-rank"><div class="pad">
+  <h2>O que está bombando</h2>
+  <div class="seg" id="rankSeg"></div>
+  <div id="rankList"></div>
+  <p class="note">Lugares e números de exemplo. Na versão real, o índice vem do robô que lê Instagram, YouTube, TikTok, matérias e avaliações do Google.</p>
+</div></section>
+
+<section class="view" id="v-search"><div class="pad">
+  <h2>Buscar</h2>
+  <input class="search" id="q" type="search" placeholder="Prato, lugar, bairro ou vibe" autocomplete="off">
+  <div class="seg" id="sugg"></div>
+  <div id="searchList"></div>
+</div></section>
+
+<section class="view" id="v-saved"><div class="pad">
+  <h2>Quero ir</h2>
+  <div id="savedList"></div>
+</div></section>
+
+<nav id="nav">
+  <button data-v="map"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>Mapa</button>
+  <button data-v="rank"><svg viewBox="0 0 24 24"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-6 1-9z"/></svg>Ranking</button>
+  <button data-v="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>Buscar</button>
+  <button data-v="saved"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>Salvos</button>
+</nav>
+
+<div id="sheet" role="dialog" aria-modal="false" aria-label="Detalhes do lugar"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

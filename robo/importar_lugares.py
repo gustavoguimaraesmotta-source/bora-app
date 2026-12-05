@@ -74,6 +74,31 @@ def pick_cat(cands):
     return next((LOOKUP[x] for x in cands if x in LOOKUP), None)
 
 
+# Franquias, redes e fast food: o app é só pra lugares locais de BH
+FRANQUIAS = set("""mcdonalds|mc donalds|burger king|bobs|habibs|subway|kfc|popeyes|giraffas|spoleto|china in box|pizza hut|
+dominos|dominos pizza|starbucks|cacau show|kopenhagen|brasil cacau|chocolates brasil cacau|havanna|outback|
+outback steakhouse|madero|jeronimo|coco bambu|applebees|abbraccio|fogo de chao|olive garden|chiquinho sorvetes|
+sodie doces|amor aos pedacos|the best acai|oakberry|kalzone|divino fogao|ragazzo|casa do pao de queijo|rei do mate|
+frans cafe|nespresso|montana grill|griletto|vivenda do camarao|gendai|koni|koni store|yogoberry|milky moo|mr cheney|
+the fifties|johnny rockets|hard rock cafe|tgi fridays|patroni|lugano|chocolates lugano|dengo|bacio di latte|
+mais1 cafe|mais 1 cafe|cheirin bao|cheirinho bao|dunkin|dunkin donuts|krispy kreme|cinnabon|taco bell|wendys|
+carls jr|bullguer|china box|pizza prime|ofner|bauducco""".replace("\n", "").split("|"))
+BIG_CHAIN_MIN = 5  # mesmo nome em 5+ endereços de BH = rede grande (restaurante local com 2 ou 3 casas continua)
+
+
+def name_key(name):
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", s.replace("'", ""))).strip()
+
+
+def is_chain_brand(p):
+    b = as_obj(p.get("brand"))
+    if isinstance(b, dict):
+        if b.get("wikidata"):  # marca conhecida nacional/internacional
+            return True
+    return False
+
+
 def main(src="places.geojson", out="data/places.json"):
     if not os.path.exists(src):
         subprocess.run(["overturemaps", "download", f"--bbox={BBOX}", "-f", "geojson", "--type=place", "-o", src], check=True)
@@ -90,7 +115,7 @@ def main(src="places.geojson", out="data/places.json"):
         except Exception:
             old = {}
     next_k = max(old.values(), default=0) + 1
-    places, seen, miss = [], set(), {}
+    places, seen, miss, fora = [], set(), {}, {}
     for ft in feats:
         p = ft.get("properties", {})
         cands = cat_candidates(p)
@@ -104,6 +129,9 @@ def main(src="places.geojson", out="data/places.json"):
         names = as_obj(p.get("names")) or {}
         name = names.get("primary") if isinstance(names, dict) else None
         if not name:
+            continue
+        if any("fast_food" in c for c in cands) or name_key(name) in FRANQUIAS or is_chain_brand(p):
+            fora["franquia/fast food"] = fora.get("franquia/fast food", 0) + 1
             continue
         lng, lat = ft["geometry"]["coordinates"][:2]
         key = (unicodedata.normalize("NFKD", name).lower(), round(lat, 4), round(lng, 4))
@@ -125,6 +153,14 @@ def main(src="places.geojson", out="data/places.json"):
             "tel": first(p.get("phones")),
             "conf": round(p.get("confidence") or 0, 2),
         })
+    # rede grande: o mesmo nome em muitos endereços
+    cont = {}
+    for x in places:
+        cont[name_key(x["n"])] = cont.get(name_key(x["n"]), 0) + 1
+    redes = {n for n, c in cont.items() if c >= BIG_CHAIN_MIN}
+    fora["rede (5+ unidades)"] = sum(1 for x in places if name_key(x["n"]) in redes)
+    places = [x for x in places if name_key(x["n"]) not in redes]
+    print("fora do app:", fora, "| redes:", sorted(redes)[:40])
     places.sort(key=lambda x: x["k"])
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:

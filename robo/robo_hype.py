@@ -202,8 +202,22 @@ def score(ms):
     return round(100 * (1 - math.exp(-raw / 40)))
 
 
+def checar_chaves():
+    """Mostra no log quais fontes estão ligadas e se a chave do Gemini responde."""
+    print("fontes:", {"instagram": bool(ENV("IG_TOKEN") and ENV("IG_USER_ID")), "youtube": bool(ENV("YT_KEY")),
+                      "gemini": bool(ENV("GEMINI_KEY")), "supabase": bool(ENV("SUPABASE_URL") and ENV("SUPABASE_ANON_KEY"))})
+    if ENV("GEMINI_KEY"):
+        try:
+            r = post(f"https://generativelanguage.googleapis.com/v1beta/models/{CFG['gemini_modelo']}:generateContent?key={ENV('GEMINI_KEY')}",
+                     {"contents": [{"parts": [{"text": "Responda só: ok"}]}]})
+            print("gemini: chave OK, resposta:", r["candidates"][0]["content"]["parts"][0]["text"].strip()[:20])
+        except Exception as e:
+            print("gemini: ERRO na chave ou no modelo:", e)
+
+
 def main():
-    mentions = json.load(open(MENTIONS_F, encoding="utf-8")) if os.path.exists(MENTIONS_F) else []
+    checar_chaves()
+    mentions =json.load(open(MENTIONS_F, encoding="utf-8")) if os.path.exists(MENTIONS_F) else []
     known = {m["id"] for m in mentions}
     novos = [p for p in instagram() + youtube() + tiktok_links() if p["id"] not in known and p.get("t")]
     sem = []

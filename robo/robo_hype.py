@@ -63,21 +63,40 @@ def ts(s):
 
 
 # ---------- índice de nomes pra achar o lugar no texto ----------
-GENERIC = {"bar", "cafe", "pizzaria", "restaurante", "lanchonete", "boteco", "padaria", "sorveteria",
-           "hamburgueria", "bar e restaurante", "cafeteria", "choperia", "espetinho", "acai"}
+# Palavras comuns: um nome feito só delas ("Santa", "A Casa", "Café da Manhã") casaria com qualquer texto
+COMMON = set("""a o as os de da do das dos e em no na nos nas com por para pra the and of bar bares cafe cafes
+pizzaria pizzarias pizza restaurante restaurantes lanchonete boteco botequim padaria sorveteria hamburgueria
+hamburguer hamburger burguer burger burgers bar e restaurante cafeteria choperia chopp espetinho acai doces doce
+casa casarao santa santo sao bom boa bem gostoso sabor sabores manha tarde noite cozinha mesa quintal varanda
+emporio cantina adega espaco point ponto praca rua esquina canto cantinho recanto mineiro mineira mineirinho
+mercado feira sushi japones temaki pastel pastelaria churrasco churrascaria grill burgueria lanches lanche
+gelato gelateria brunch bistro bistrot pub cervejaria cerveja beer drinks drink lounge club real rei rainha
+ouro novo nova velho velha grande pequeno central centro brasil bh belo horizonte""".split())
+
 BY_IG = {p["ig"].lower(): p["k"] for p in PLACES if p.get("ig")}
-NAMES = []
+_by_name = {}
 for p in PLACES:
-    n = norm(p["n"]).strip()
-    if len(n) >= 5 and n not in GENERIC:
-        NAMES.append((re.compile(r"\b" + re.escape(n) + r"\b"), p["k"]))
+    n = re.sub(r"\s+", " ", norm(p["n"])).strip()
+    _by_name.setdefault(n, []).append(p["k"])
+NAMES = []
+for n, ks in _by_name.items():
+    words = n.split()
+    if len(ks) > 3:  # rede com muitas lojas: não dá pra saber de qual unidade o post fala
+        continue
+    if len(n) < 6 or all(w in COMMON for w in words):
+        continue
+    NAMES.append((re.compile(r"\b" + re.escape(n) + r"\b"), ks))
 
 
 def match(text):
     t = norm(text)
     found = {BY_IG[h] for h in re.findall(r"@([a-z0-9_.]+)", t) if h in BY_IG}
     if not found:
-        found = {k for rx, k in NAMES if rx.search(t)}
+        for rx, ks in NAMES:
+            if rx.search(t):
+                found.update(ks)
+    if len(found) > 3:  # texto genérico demais (lista de vários lugares): ignora pra não espalhar hype
+        return set()
     return found
 
 
@@ -107,34 +126,58 @@ def gemini_model():
     return pick
 
 
-def gemini(prompt, json_out=False):
+def gemini(prompt, json_out=False, tentativas=4):
+    """Chama o Gemini; se o servidor estiver ocupado (429/5xx) ou demorar, espera e tenta de novo."""
     body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0}}
     if json_out:
         body["generationConfig"]["responseMimeType"] = "application/json"
-    r = post(f"{GEMINI}/models/{gemini_model()}:generateContent", body, headers={"x-goog-api-key": ENV("GEMINI_KEY")})
-    return r["candidates"][0]["content"]["parts"][0]["text"]
+    for n in range(tentativas):
+        try:
+            r = post(f"{GEMINI}/models/{gemini_model()}:generateContent", body,
+                     headers={"x-goog-api-key": ENV("GEMINI_KEY")}, timeout=120)
+            return r["candidates"][0]["content"]["parts"][0]["text"]
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or n == tentativas - 1:
+                raise
+        except (TimeoutError, OSError):
+            if n == tentativas - 1:
+                raise
+        time.sleep(10 * (n + 1) ** 2)  # 10s, 40s, 90s
 
 
-def gemini_match(texts):
+def lugar_por_nome(nome):
+    """Nome dito pela IA -> lugar: primeiro o nome exato (até 3 lojas), depois a busca normal."""
+    ks = _by_name.get(re.sub(r"\s+", " ", norm(nome)).strip())
+    if ks and len(ks) <= 3:
+        return set(ks)
+    return match(nome)
+
+
+def gemini_match(texts, lote_tam=15, max_lotes=12):
     """Pede pro Gemini o nome do lugar citado em cada legenda sem match direto."""
     if not ENV("GEMINI_KEY") or not texts:
         return {}
-    out = {}
-    for i in range(0, len(texts), 25):
-        lote = texts[i:i + 25]
-        prompt = ("Para cada legenda de post sobre comida em " + CFG["cidade"] + ", diga o nome do restaurante, bar ou café "
-                  "citado, ou null se nenhum. Responda só um JSON: lista de objetos {\"i\": numero, \"lugar\": nome ou null}.\n\n" +
-                  "\n".join(f"{j}: {t[:500]}" for j, (_, t) in enumerate(lote)))
+    out, ok, falhas = {}, 0, 0
+    for i in range(0, min(len(texts), lote_tam * max_lotes), lote_tam):
+        lote = texts[i:i + lote_tam]
+        prompt = ("Cada texto abaixo é o título/legenda de um vídeo ou post sobre comida e bebida. Para cada um, diga o nome "
+                  "do restaurante, bar, café ou lanchonete de " + CFG["cidade"] + " que ele mostra, exatamente como escrito, "
+                  "ou null se não for um lugar específico de " + CFG["cidade"] + ". Responda só um JSON: lista de objetos "
+                  "{\"i\": numero, \"lugar\": nome ou null}.\n\n" +
+                  "\n".join(f"{j}: {re.sub(r'\s+', ' ', t)[:300]}" for j, (_, t) in enumerate(lote)))
         try:
             arr = json.loads(gemini(prompt, json_out=True))
+            ok += 1
             for o in arr:
                 if o.get("lugar") and 0 <= int(o["i"]) < len(lote):
-                    ks = match(o["lugar"])
-                    if len(ks) == 1:
+                    ks = lugar_por_nome(o["lugar"])
+                    if ks:
                         out[lote[int(o["i"])][0]] = ks
         except Exception as e:  # cota ou formato: segue sem a IA
+            falhas += 1
             print("gemini:", e)
-        time.sleep(5)
+        time.sleep(4)
+    print(f"gemini: {ok} lotes ok, {falhas} com falha, {len(out)} lugares identificados pela IA")
     return out
 
 

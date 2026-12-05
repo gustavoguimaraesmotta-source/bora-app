@@ -95,10 +95,16 @@ for n, ks in _by_name.items():
     NAMES.append((re.compile(r"\b" + re.escape(n) + r"\b"), ks))
 
 
-def match(text):
+# o texto precisa falar de BH pra valer achar pelo nome (senão "São José" casa com vídeo de qualquer lugar)
+BH_RX = re.compile(r"\b(bh|bhz|beaga|belo horizonte|belohorizonte|savassi|lourdes|funcionarios|santa tereza|pampulha|"
+                   r"buritis|mangabeiras|santo agostinho|barro preto|santa efigenia|gutierrez|grajau|cidade nova|"
+                   r"sion|anchieta|carmo|cruzeiro|mercado central|mercado novo|praca da liberdade|nova lima|contagem)\b")
+
+
+def match(text, exige_bh=True):
     t = norm(text)
     found = {BY_IG[h] for h in re.findall(r"@([a-z0-9_.]+)", t) if h in BY_IG}
-    if not found:
+    if not found and (not exige_bh or BH_RX.search(t)):
         for rx, ks in NAMES:
             if rx.search(t):
                 found.update(ks)
@@ -161,7 +167,7 @@ def lugar_por_nome(nome):
     ks = _by_name.get(n)
     if ks and len(ks) <= 3:
         return set(ks)
-    return match(nome)
+    return match(nome, exige_bh=False)
 
 
 ANALISADOS = []  # ids que a IA leu de verdade (lote sem falha)

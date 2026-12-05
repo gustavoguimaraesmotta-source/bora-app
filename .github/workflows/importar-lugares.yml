@@ -1,0 +1,35 @@
+name: Importar lugares (Overture)
+
+# Roda quando o script muda, todo dia 1º do mês, ou manualmente (aba Actions > Run workflow).
+on:
+  push:
+    branches: [main]
+    paths: [robo/importar_lugares.py, .github/workflows/importar-lugares.yml]
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dados
+  cancel-in-progress: false
+
+jobs:
+  importar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install overturemaps
+      - run: python robo/importar_lugares.py
+      - name: Salvar no repositório
+        run: |
+          git config user.name "bora-robo"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/places.json
+          git diff --cached --quiet || (git commit -m "Lugares atualizados do Overture" && git pull --rebase && git push)

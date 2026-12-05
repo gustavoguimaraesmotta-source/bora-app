@@ -18,6 +18,11 @@
     "cafeteria Belo Horizonte", "brunch BH", "café da manhã BH", "doceria BH", "sorvete BH",
     "comida mexicana BH", "rolê gastronômico BH", "BH food tour", "provando comida BH"
   ],
+  "noticias_buscas": [
+    "restaurante Belo Horizonte", "bar Belo Horizonte", "hamburgueria Belo Horizonte", "inaugura BH restaurante",
+    "novo bar BH", "gastronomia BH", "onde comer BH", "melhores bares de BH", "cafeteria BH", "Comida di Buteco BH",
+    "pizzaria Belo Horizonte", "restaurante japonês BH"
+  ],
   "gemini_modelo": "",
   "graph_versao": "v21.0",
   "fotos_top_lugares": 80

@@ -174,21 +174,29 @@ def gemini_match(texts, lote_tam=15, max_lotes=20):
     out, ok, falhas, ditos = {}, 0, 0, []
     for i in range(0, min(len(texts), lote_tam * max_lotes), lote_tam):
         lote = texts[i:i + lote_tam]
-        prompt = ("Cada texto abaixo é o título/legenda de um vídeo ou post sobre comida e bebida. Para cada um, diga o nome "
-                  "do restaurante, bar, café ou lanchonete de " + CFG["cidade"] + " que ele mostra, exatamente como escrito, "
-                  "ou null se não for um lugar específico de " + CFG["cidade"] + ". Responda só um JSON: lista de objetos "
-                  "{\"i\": numero, \"lugar\": nome ou null}.\n\n" +
-                  "\n".join(f"{j}: {re.sub(r'\s+', ' ', t)[:300]}" for j, (_, t) in enumerate(lote)))
+        prompt = ("Cada texto abaixo é o título/legenda de um vídeo, post ou matéria sobre comida e bebida. Para cada um, liste "
+                  "os nomes dos restaurantes, bares, cafés ou lanchonetes de " + CFG["cidade"] + " que ele mostra ou recomenda, "
+                  "exatamente como escritos (até 10; num vídeo de lista, todos os da lista). Lista vazia se não citar um lugar "
+                  "específico de " + CFG["cidade"] + ". Não invente nomes que não estão no texto. Responda só um JSON: lista de "
+                  "objetos {\"i\": numero, \"lugares\": [nomes]}.\n\n" +
+                  "\n".join(f"{j}: {re.sub(r'\s+', ' ', t)[:500]}" for j, (_, t) in enumerate(lote)))
         try:
             arr = json.loads(gemini(prompt, json_out=True))
             ok += 1
             ANALISADOS.extend(pid for pid, _ in lote)
             for o in arr:
-                if o.get("lugar") and 0 <= int(o["i"]) < len(lote):
-                    ks = lugar_por_nome(o["lugar"])
-                    ditos.append(f"{o['lugar']}{' -> ok' if ks else ' (não está na base)'}")
-                    if ks:
-                        out[lote[int(o["i"])][0]] = ks
+                if not (isinstance(o, dict) and 0 <= int(o.get("i", -1)) < len(lote)):
+                    continue
+                nomes = o.get("lugares") or ([o["lugar"]] if o.get("lugar") else [])
+                ks_post = set()
+                for nome in nomes[:10]:
+                    if not isinstance(nome, str):
+                        continue
+                    ks = lugar_por_nome(nome)
+                    ditos.append(f"{nome}{' -> ok' if ks else ' (não está na base)'}")
+                    ks_post |= ks
+                if ks_post:
+                    out[lote[int(o["i"])][0]] = ks_post
         except Exception as e:  # cota ou formato: segue sem a IA
             falhas += 1
             print("gemini:", e)
@@ -259,6 +267,37 @@ def youtube():
     return list(vids.values())
 
 
+def noticias():
+    """Matérias e blogs pelo RSS do Google Notícias: grátis, sem chave."""
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
+    itens, corte = {}, NOW - timedelta(days=30)
+    for q in CFG.get("noticias_buscas", []):
+        try:
+            url = "https://news.google.com/rss/search?" + urllib.parse.urlencode(
+                {"q": q + " when:30d", "hl": "pt-BR", "gl": "BR", "ceid": "BR:pt-419"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (bora-robo)"})
+            root = ET.fromstring(urllib.request.urlopen(req, timeout=30).read())
+            for it in root.iter("item"):
+                link, titulo = it.findtext("link") or "", it.findtext("title") or ""
+                try:
+                    t = parsedate_to_datetime(it.findtext("pubDate")).astimezone(timezone.utc)
+                except Exception:
+                    continue
+                if not link or t < corte:
+                    continue
+                desc = re.sub(r"<[^>]+>", " ", it.findtext("description") or "")
+                fonte = it.findtext("source") or ""
+                pid = "nw" + re.sub(r"\W", "", norm(titulo))[:60]  # mesma matéria em buscas diferentes = um item só
+                itens[pid] = {"src": "nw", "id": pid, "t": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                              "txt": titulo + " " + desc, "autor": fonte or None, "url": link, "eng": 0}
+        except Exception as e:
+            print("noticias", q, e)
+        time.sleep(1)
+    print("notícias:", len(itens), "matérias")
+    return list(itens.values())
+
+
 def tiktok_links():
     url, key = ENV("SUPABASE_URL"), ENV("SUPABASE_ANON_KEY")
     if not (url and key):
@@ -308,7 +347,8 @@ def peso(m):
 
 
 def score(ms, w=lambda m: 1):
-    raw = sum(w(m) * (math.log1p(m["eng"]) + 1) for m in ms)
+    # post/matéria de lista (vários lugares) vale metade pra cada lugar
+    raw = sum(w(m) * (1 if len(m.get("k") or [1]) <= 1 else 0.5) * (math.log1p(m["eng"]) + 1) for m in ms)
     raw *= 1 + 0.3 * max(0, len({m["autor"] for m in ms if m["autor"]}) - 1)
     return round(100 * (1 - math.exp(-raw / 12)))
 
@@ -333,7 +373,7 @@ def main():
     vistos = json.load(open(VISTOS_F, encoding="utf-8")) if os.path.exists(VISTOS_F) else {}
     known = {m["id"] for m in mentions} | set(vistos)
     coletados = []
-    for fonte in (instagram, youtube, tiktok_links):
+    for fonte in (instagram, youtube, noticias, tiktok_links):
         try:
             coletados += fonte()
         except Exception as e:  # uma fonte com problema não derruba as outras
@@ -374,7 +414,7 @@ def main():
         # hype = últimos 30 dias, com a semana atual pesando mais; delta = esta semana contra a anterior
         s1, s0 = score(w1), score(w0)
         cnt = lambda src: sum(1 for m in ms if m["src"] == src)
-        hype[k] = {"hype": score(ms, peso), "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"),
+        hype[k] = {"hype": score(ms, peso), "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"), "nw": cnt("nw"),
                    "cr": len({m["autor"] for m in ms if m["autor"]}),
                    "posts": [m["url"] for m in sorted(ms, key=lambda m: (-peso(m), -m["eng"]))[:3]],
                    "serie": [score([m for m in ms if 7 * i <= d(m) < 7 * (i + 1)]) for i in range(4)][::-1]}

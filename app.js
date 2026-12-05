@@ -327,11 +327,11 @@ async function loadResumo() {
 (async () => {
   setView(store.get('view', 'map'));
   try {
-    P = await (await fetch('data/places.json')).json();
+    P = await (await fetch('data/places.json', { cache: 'no-cache' })).json();
     BYK = new Map(P.map(p => [p.k, p]));
     S.saved = new Set([...S.saved].filter(k => BYK.has(k)));
   } catch { toast('Não deu pra carregar os lugares. Verifique a internet.'); }
-  try { const h = await (await fetch('data/hype.json')).json(); H = h.lugares || {}; hypeAt = h.atualizado; } catch {}
+  try { const h = await (await fetch('data/hype.json', { cache: 'no-cache' })).json(); H = h.lugares || {}; hypeAt = h.atualizado; } catch {}
   $('#loading').remove();
   $('.legend').hidden = !hasHype();
   renderAll(); loadResumo(); route();

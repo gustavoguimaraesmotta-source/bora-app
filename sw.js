@@ -1,10 +1,10 @@
 // Service worker do Bora: permite instalar o app no celular e abrir sem internet (exceto o mapa).
 // Página e arquivos vêm da rede quando há conexão (versão mais nova) e do aparelho quando não há.
-// Mude VERSION a cada publicação.
-const VERSION = '2026-12-05-3';
+// A cada publicação: mude VERSION aqui e o ?v= dos scripts no index.html (e na lista abaixo).
+const VERSION = '2026-12-05-4';
 const CACHE = 'bora-' + VERSION;
 const SHELL = [
-  './', './index.html', './app.js', './config.js', './data/places.json', './manifest.webmanifest',
+  './', './index.html', './app.js?v=3', './config.js?v=3', './data/places.json', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './icons/apple-touch-icon.png', './icons/favicon-32.png'
 ];
@@ -31,7 +31,7 @@ self.addEventListener('fetch', e => {
   // Mapa, fontes e bibliotecas de fora passam direto.
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(req).then(res => keep(req, res))
-      .catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
+    fetch(req, { cache: 'no-cache' }).then(res => keep(req, res))
+      .catch(() => caches.match(req).then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
   );
 });

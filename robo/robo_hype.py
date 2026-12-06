@@ -875,7 +875,11 @@ def curadoria():
         if not ks and pid in ja:
             ks = {ja[pid]["k"]}
         if not ks:
-            loc = localizar({"nome": nome, "handles": [ig] if ig else []})
+            loc = None
+            if e.get("endereco"):  # endereço dado pela própria fonte (matéria/ranking): vale sem conferir o nome
+                loc = nominatim(f"{e['endereco']}, Belo Horizonte")
+                loc = (loc[0], loc[1], e["endereco"], None) if loc else None
+            loc = loc or localizar({"nome": nome, "handles": [ig] if ig else []})
             if not loc:
                 sem_end.append(nome)
                 continue

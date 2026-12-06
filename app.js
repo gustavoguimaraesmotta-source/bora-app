@@ -16,7 +16,7 @@ const store = {
 const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : null;
 
 let P = [], BYK = new Map(), H = {}, R = {}, hypeAt = null;
-const S = { cat: 'all', price: 0, hot: false, rank: 'up', q: '', sel: null, saved: new Set(store.get('saved', [])), pick: false, me: null };
+const S = { cat: 'all', price: 0, hot: false, rank: 'top', q: '', sel: null, saved: new Set(store.get('saved', [])), pick: false, me: null };
 const hy = p => H[p.k];
 const hasHype = () => Object.keys(H).length > 0;
 
@@ -106,7 +106,7 @@ function row(p, i) {
     <span><b>${esc(p.n)}</b><span class="meta">${esc(meta)}</span></span><span class="score">${right}</span></button>`;
 }
 
-const RANKS = [['up', 'Subindo agora'], ['top', 'Mais falados'], ['valeu', 'Valeu o hype']];
+const RANKS = [['top', 'Mais falados'], ['up', 'Subindo agora'], ['valeu', 'Valeu o hype']];
 function renderRank() {
   $('#rankSeg').innerHTML = RANKS.map(([k, n]) => `<button class="chip ${S.rank === k ? 'on' : ''}" data-r="${k}">${n}</button>`).join('');
   S.rankMode = S.rank;

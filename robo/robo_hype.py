@@ -94,7 +94,9 @@ jose maria joao fe brigadeiro acaiteria brasileirao beverly hills garden prime g
 # Redes e marcas grandes: vídeo sobre a marca não é sobre uma loja de BH
 REDES = {"starbucks", "mcdonald s", "mcdonalds", "burger king", "subway", "outback", "cacau show", "kopenhagen", "bob s",
          "bobs", "habib s", "habibs", "spoleto", "giraffas", "madero", "kfc", "domino s", "dominos", "pizza hut",
-         "china in box", "coco bambu", "chiquinho sorvetes", "brasil cacau", "the coffee", "frango assado"}
+         "china in box", "coco bambu", "chiquinho sorvetes", "brasil cacau", "the coffee", "frango assado",
+         # nomes genéricos que dão falso positivo (não são lugar conhecido de BH)
+         "na brasa", "the best", "sao jose", "brigadeiro", "acaiteria", "beverly hills", "pizza mais", "brasileirao"}
 
 BY_IG = {p["ig"].lower(): p["k"] for p in PLACES if p.get("ig")}
 _by_name = {}

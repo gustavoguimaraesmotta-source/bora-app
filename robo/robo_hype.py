@@ -37,7 +37,14 @@ except OSError:
 
 
 def ENV(k):
-    return os.environ.get(k) or _PUB.get(k)
+    v = (os.environ.get(k) or _PUB.get(k) or "").strip()
+    if k == "IG_TOKEN" and v:  # colado com espaço/texto a mais: fica só a chave da Meta (começa com EAA)
+        m = re.search(r"EAA[A-Za-z0-9]+", v)
+        v = m.group(0) if m else v
+        print("instagram: chave com", len(v), "caracteres")
+    if k == "IG_USER_ID":
+        v = re.sub(r"\D", "", v)
+    return v or None
 
 
 def get(url, params=None, timeout=30):

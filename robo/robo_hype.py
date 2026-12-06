@@ -93,7 +93,14 @@ mercado feira sushi japones temaki pastel pastelaria churrasco churrascaria gril
 gelato gelateria brunch bistro bistrot pub cervejaria cerveja beer drinks drink lounge club real rei rainha
 ouro novo nova velho velha grande pequeno central centro brasil bh belo horizonte agua boca clube amigos
 segredo vida amor familia sol lua estrela paraiso jardim arte brasa fogo lenha forno mais best top house fim
-jose maria joao fe brigadeiro acaiteria brasileirao beverly hills garden prime gourmet delicia delicias""".split())
+jose maria joao fe brigadeiro acaiteria brasileirao beverly hills garden prime gourmet delicia delicias
+cidade horas 24 itatiaia estado minas gerais savassi lourdes funcionarios pampulha sion serra mangabeiras
+tereza floresta prado gutierrez buritis castelo anchieta cruzeiro agostinho barro preto belvedere carmo
+efigenia sagrada caicara eustaquio liberdade afonso pena contorno lagoinha sapucai estacao japao china
+italia mexico portugal argentina""".split())
+NAO_LUGAR = re.compile(r"\b(atacad\w*|supermercado|hipermercado|shopping|assai|carrefour|atacadao|verdemar|epa|"
+                       r"drogaria|farmacia|posto|hotel|igreja|hospital|faculdade|universidade|escola|"
+                       r"mcdonald|burger king|outback|madero|starbucks|coco bambu|habib|subway|spoleto)\b")
 
 # Redes e marcas grandes: vídeo sobre a marca não é sobre uma loja de BH
 REDES = {"starbucks", "mcdonald s", "mcdonalds", "burger king", "subway", "outback", "cacau show", "kopenhagen", "bob s",
@@ -377,6 +384,10 @@ def noticias():
                     continue
                 desc = re.sub(r"<[^>]+>", " ", it.findtext("description") or "")
                 fonte = it.findtext("source") or ""
+                # tira o nome do veículo ("... - Itatiaia"): senão "Bar Itatiaia" ganha hype de toda matéria da rádio
+                for s in filter(None, {fonte, fonte.split(" ")[0] if fonte else ""}):
+                    titulo = titulo.replace(" - " + s, " ")
+                    desc = desc.replace(s, " ")
                 pid = "nw" + re.sub(r"\W", "", norm(titulo))[:60]  # mesma matéria em buscas diferentes = um item só
                 itens[pid] = {"src": "nw", "id": pid, "t": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
                               "txt": titulo + " " + desc, "autor": fonte or None, "url": link, "eng": 0}
@@ -522,6 +533,8 @@ def descobrir_lugares(novos, corte):
     for nome, pid in FALTANDO:
         chave = re.sub(r"\s+", " ", norm(nome)).strip()
         if len(chave) < 4 or chave in REDES or all(w in COMMON or w in TIPOS for w in chave.split()):
+            continue
+        if NAO_LUGAR.search(chave):  # mercado, shopping, rede grande: não é lugar pra ir comer/beber
             continue
         p = by_id.get(pid)
         if not p:

@@ -100,6 +100,8 @@ efigenia sagrada caicara eustaquio liberdade afonso pena contorno lagoinha sapuc
 italia mexico portugal argentina""".split())
 NAO_LUGAR = re.compile(r"\b(atacad\w*|supermercado|hipermercado|shopping|assai|carrefour|atacadao|verdemar|epa|"
                        r"drogaria|farmacia|posto|hotel|igreja|hospital|faculdade|universidade|escola|"
+                       r"intercity|ibis|expo|expominas|minascentro|mineirao|arena|estadio|populares?|"
+                       r"padaria|panificadora|supermercados?|mercado central|mercado novo|feira|"
                        r"mcdonald|burger king|outback|madero|starbucks|coco bambu|habib|subway|spoleto)\b")
 
 # Redes e marcas grandes: vídeo sobre a marca não é sobre uma loja de BH
@@ -488,14 +490,22 @@ BBOX_BH = (-44.07, -20.06, -43.85, -19.77)  # oeste, sul, leste, norte
 END_RX = re.compile(r"((?:rua|r\.|avenida|av\.|alameda|al\.|pra[cç]a|p[cç]\.|rodovia)\s+[^\n|•·,;]{3,60}?(?:,?\s*n?[º°.]?\s*\d{1,5})?)(?=$|[\n|•·;,-])", re.I)
 
 
-def nominatim(q):
-    """Busca grátis no OpenStreetMap, só dentro de BH (1 pedido por segundo, como a política deles pede)."""
+def nominatim(q, nome=None):
+    """Busca grátis no OpenStreetMap, só dentro de BH (1 pedido por segundo, como a política deles pede).
+    Com nome: só aceita se o resultado for um estabelecimento com esse nome (não uma rua 'Rio Casca' pro bar 'Casca')."""
     time.sleep(1.2)
     r = get("https://nominatim.openstreetmap.org/search", {
-        "format": "json", "limit": 1, "countrycodes": "br", "bounded": 1,
+        "format": "json", "limit": 3, "countrycodes": "br", "bounded": 1,
         "viewbox": f"{BBOX_BH[0]},{BBOX_BH[3]},{BBOX_BH[2]},{BBOX_BH[1]}", "q": q})
-    if r:
-        return float(r[0]["lat"]), float(r[0]["lon"]), r[0].get("display_name", "")
+    for x in r or []:
+        if nome:
+            if x.get("class") in ("highway", "place", "boundary", "landuse", "railway"):
+                continue
+            achado = norm(x.get("display_name", "").split(",")[0])
+            chaves = [w for w in norm(nucleo(norm(nome))).split() if len(w) >= 4 and w not in COMMON] or norm(nome).split()
+            if not any(re.search(r"\b" + re.escape(w) + r"\b", achado) for w in chaves):
+                continue
+        return float(x["lat"]), float(x["lon"]), x.get("display_name", "")
     return None
 
 
@@ -509,7 +519,7 @@ def bio_instagram(handle):
 
 def localizar(e):
     """Acha o endereço: 1) OpenStreetMap pelo nome; 2) endereço escrito na bio do Instagram do lugar."""
-    achou = nominatim(f"{e['nome']}, Belo Horizonte")
+    achou = nominatim(f"{e['nome']}, Belo Horizonte", nome=e['nome'])
     if achou:
         return achou + (None,)
     for h in e.get("handles", [])[:2]:
@@ -534,7 +544,7 @@ def descobrir_lugares(novos, corte):
         chave = re.sub(r"\s+", " ", norm(nome)).strip()
         if len(chave) < 4 or chave in REDES or all(w in COMMON or w in TIPOS for w in chave.split()):
             continue
-        if NAO_LUGAR.search(chave):  # mercado, shopping, rede grande: não é lugar pra ir comer/beber
+        if NAO_LUGAR.search(chave) or is_rede(chave):  # mercado, shopping, rede grande: não é lugar pra ir comer/beber
             continue
         p = by_id.get(pid)
         if not p:
@@ -631,7 +641,7 @@ def sugestoes():
         tentados += 1
         st["tentativas"] = st.get("tentativas", 0) + 1
         bairro = (r.get("bairro") or "").strip()[:60]
-        loc = nominatim(f"{nome}, {bairro}, Belo Horizonte") if bairro else None
+        loc = nominatim(f"{nome}, {bairro}, Belo Horizonte", nome=nome) if bairro else None
         loc = (loc + (None,)) if loc else localizar({"nome": nome, "handles": [ig] if ig else []})
         if not loc:
             feitos[sid] = st
@@ -665,9 +675,8 @@ def is_rede(chave):
 def gemini_busca(prompt, tentativas=3):
     """Gemini com a Busca Google ligada (grátis na cota do Gemini): acha listas, TikToks, posts e matérias, novos ou antigos."""
     body = {"contents": [{"parts": [{"text": prompt}]}], "tools": [{"google_search": {}}], "generationConfig": {"temperature": 0.2}}
-    modelos = [gemini_model()] + [m for m in CFG.get("gemini_busca_modelos", ["gemini-flash-latest", "gemini-2.5-flash"]) if m != gemini_model()]
     erro = None
-    for modelo in modelos:
+    for modelo in modelos_busca():
         for n in range(tentativas):
             try:
                 r = post(f"{GEMINI}/models/{modelo}:generateContent", body, headers={"x-goog-api-key": ENV("GEMINI_KEY")}, timeout=180)
@@ -676,13 +685,41 @@ def gemini_busca(prompt, tentativas=3):
                 fontes = [ch.get("web", {}).get("title", "") for ch in (c.get("groundingMetadata") or {}).get("groundingChunks", [])]
                 return txt, fontes, modelo
             except urllib.error.HTTPError as e:
-                erro = f"{modelo}: HTTP {e.code} {e.read().decode('utf-8', 'ignore')[:200]}"
+                erro = f"{modelo}: HTTP {e.code} {e.read().decode('utf-8', 'ignore')[:300]}"
+                if modelo not in _BUSCA_ERROS:
+                    _BUSCA_ERROS.add(modelo)
+                    print("pesquisa web: erro no", erro)
                 if e.code not in (429, 500, 502, 503, 504):
+                    _BUSCA_RUINS.add(modelo)  # não serve pra busca: nem tenta de novo nas próximas pesquisas
                     break
             except Exception as e:
                 erro = f"{modelo}: {e}"
             time.sleep(15 * (n + 1))
     raise RuntimeError(erro)
+
+
+_BUSCA_ERROS, _BUSCA_RUINS, _MODELOS = set(), set(), []
+
+
+def modelos_busca():
+    """Modelos 'flash' que existem hoje na conta (o Google aposenta modelos antigos), do mais novo pro mais velho."""
+    if not _MODELOS:
+        try:
+            req = urllib.request.Request(GEMINI + "/models?pageSize=1000", headers={"x-goog-api-key": ENV("GEMINI_KEY")})
+            names = [m["name"].split("/")[-1] for m in json.loads(urllib.request.urlopen(req, timeout=30).read()).get("models", [])
+                     if "generateContent" in m.get("supportedGenerationMethods", [])]
+        except Exception:
+            names = []
+        bad = ("image", "tts", "live", "audio", "exp", "thinking", "embedding")
+        flash = [n for n in names if "flash" in n and not any(b in n for b in bad)]
+
+        def ver(n):
+            m = re.search(r"(\d+(?:\.\d+)?)", n)
+            return float(m.group(1)) if m else 0
+        flash.sort(key=lambda n: (ver(n), "lite" not in n, "preview" not in n), reverse=True)
+        _MODELOS.extend(dict.fromkeys([gemini_model()] + flash[:4]))
+        print("pesquisa web: modelos", _MODELOS)
+    return [m for m in _MODELOS if m not in _BUSCA_RUINS]
 
 
 def pesquisa_web():
@@ -734,7 +771,7 @@ def pesquisa_web():
                     if end and end.lower() != "null":
                         loc = nominatim(f"{end}, Belo Horizonte")
                     if not loc and bairro and bairro.lower() != "null":
-                        loc = nominatim(f"{nome}, {bairro}, Belo Horizonte")
+                        loc = nominatim(f"{nome}, {bairro}, Belo Horizonte", nome=nome)
                     loc = (loc + (None,)) if loc else localizar({"nome": nome, "handles": [ig] if ig else []})
                     if not loc:
                         sem_end.append(nome)

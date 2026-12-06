@@ -462,7 +462,7 @@ def temas(ms):
     return sorted(c for c, n in cont.items() if n >= max(1, len(ms) * 0.3)) or None
 
 
-FATOR = {"pf": 0.35}  # post do próprio lugar vale menos que post de outra pessoa
+FATOR = {"pf": 0.35, "ls": 4}  # post do próprio lugar vale menos; ranking/premiação com fonte vale bem mais que 1 post
 
 
 def criador(m):
@@ -823,6 +823,22 @@ CURADORIA_F = os.path.join(ROOT, "data", "curadoria.json")
 _FONTES = {}
 
 
+def lugar_exato(nome):
+    """Só nome igual: 'Nimbos' = 'Nimbos Bar', 'Sal15 Burger' = 'Sal15 Burger and Shop'; 'American Bulls' NÃO é 'American Burger'."""
+    n = re.sub(r"\s+", " ", norm(nome)).strip()
+    c = nucleo(n)
+    for chave in (n, c):
+        if chave and (_by_name.get(chave) or _by_core.get(chave)):
+            ks = set(_by_name.get(chave) or _by_core.get(chave))
+            if len(ks) <= 3:
+                return ks
+    ks = set()
+    for nb, kk in _by_name.items():
+        if nb.startswith(n + " ") or (len(c) >= 5 and nucleo(nb) == c):
+            ks.update(kk)
+    return ks if 0 < len(ks) <= 3 else set()
+
+
 def peso_lista(fonte, pos):
     if fonte == "bf":  # top 50 do Brasil: quanto mais alto, mais vale
         return max(60, 420 - 10 * int(pos or 50))
@@ -854,7 +870,7 @@ def curadoria():
         chave = norm(nome).strip()
         if is_rede(chave):
             continue
-        ks = (({BY_IG[ig]}) if ig and ig in BY_IG else set()) or lugar_por_nome(nome)
+        ks = (({BY_IG[ig]}) if ig and ig in BY_IG else set()) or lugar_exato(nome)
         pid = "extra:" + chave
         if not ks and pid in ja:
             ks = {ja[pid]["k"]}
@@ -940,7 +956,10 @@ def main():
     except Exception as e:  # descoberta é bônus: não derruba o robô
         print("descobrir lugares falhou:", e)
     try:
-        web = curadoria() + pesquisa_web()
+        cur = curadoria()
+        if cur:  # a lista com fonte vale como está hoje: tira as menções de lista antigas antes de pôr as novas
+            mentions = [m for m in mentions if m["src"] != "ls"]
+        web = cur + pesquisa_web()
         if web:  # a pesquisa de hoje substitui a anterior: lugar que sumiu das listas perde o hype de web aos poucos
             idx = {m["id"]: m for m in mentions}
             for w in web:

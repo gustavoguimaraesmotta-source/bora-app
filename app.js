@@ -33,7 +33,7 @@ async function sb(path, opt = {}) {
 
 /* ---------- filtros ---------- */
 const filtered = () => P.filter(p =>
-  (S.cat === 'all' || p.cat === S.cat || (p.cats || []).includes(S.cat)) &&
+  (S.cat === 'all' || p.cat === S.cat || (p.cats || []).includes(S.cat) || (hy(p)?.cats || []).includes(S.cat)) &&
   (!S.price || (R[p.k]?.preco && R[p.k].preco <= S.price)) &&
   (!S.hot || (hy(p)?.hype || 0) >= 50));
 

@@ -428,6 +428,20 @@ def peso(m):
     return 1 if d < 7 else 0.5 if d < 14 else 0.25
 
 
+TEMA = [("burger", r"burg|hamb|smash"), ("pizza", r"pizz"), ("jap", r"sushi|japon|temaki|ramen|poke"),
+        ("cafe", r"\bcafe\b|cafeteria|coffee|espresso"), ("doce", r"doce|sobremesa|gelato|sorvete|brigadeiro|bolo"),
+        ("mex", r"mexican|taco|burrito"), ("brunch", r"brunch"), ("bar", r"\bbar\b|boteco|chopp|cerveja|drink")]
+
+
+def temas(ms):
+    """Categorias que os posts sobre o lugar mais citam (ex.: Nimbos é bar, mas o hype é do hambúrguer)."""
+    cont = {}
+    for m in ms:
+        for c in m.get("c") or []:
+            cont[c] = cont.get(c, 0) + 1
+    return sorted(c for c, n in cont.items() if n >= max(1, len(ms) * 0.3)) or None
+
+
 def score(ms, w=lambda m: 1):
     # post/matéria de lista (vários lugares) vale metade pra cada lugar
     raw = sum(w(m) * (1 if len(m.get("k") or [1]) <= 1 else 0.5) * (math.log1p(m["eng"]) + 1) for m in ms)
@@ -475,7 +489,9 @@ def main():
             p["k"] = sorted(g[p["id"]])
     for p in novos:
         if p["k"]:
-            mentions.append({k: p[k] for k in ("src", "id", "t", "url", "eng", "autor", "k")})
+            m = {k: p[k] for k in ("src", "id", "t", "url", "eng", "autor", "k")}
+            m["c"] = sorted({cat for cat, rx in TEMA if re.search(rx, norm(p.get("txt") or ""))})  # do que o post fala
+            mentions.append(m)
     corte = NOW - timedelta(days=30)
     mentions = [m for m in mentions if ts(m["t"]) >= corte]
     tpost = {p["id"]: p["t"] for p in novos}
@@ -501,7 +517,7 @@ def main():
         hype[k] = {"hype": score(ms, peso), "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"), "nw": cnt("nw"),
                    "cr": len({m["autor"] for m in ms if m["autor"]}),
                    "posts": [m["url"] for m in sorted(ms, key=lambda m: (-peso(m), -m["eng"]))[:3]],
-                   "serie": [score([m for m in ms if 7 * i <= d(m) < 7 * (i + 1)]) for i in range(4)][::-1]}
+                   "serie": [score([m for m in ms if 7 * i <= d(m) < 7 * (i + 1)]) for i in range(4)][::-1], "cats": temas(ms)}
     hype = {k: v for k, v in hype.items() if v["hype"] > 0 or v["delta"] != 0}
     fotos(hype)
     json.dump(mentions, open(MENTIONS_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))

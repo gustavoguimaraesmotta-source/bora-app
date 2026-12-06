@@ -6,7 +6,7 @@
     "em": {"nome": "Estado de Minas: os mais hypados do momento", "url": "https://www.em.com.br/degusta/2026/01/7342661-saiba-quais-sao-os-restaurantes-mais-hypados-do-momento-em-bh.html"},
     "bares": {"nome": "Guias de bares de BH 2026", "url": "https://www.viajali.com.br/bares-bh/"},
     "vertice": {"nome": "O Tempo: Bar Vértice abre em BH", "url": "https://www.otempo.com.br/gastronomia/2026/4/30/bar-vertice-abre-em-belo-horizonte-com-coquetelaria-autoral-e-proposta-de-ocupar-a-rua"},
-    "zonzo": {"nome": "Vídeo: 'nova queridinha de BH'", "url": "https://www.youtube.com/shorts/TapxLT7dPYA"}
+    "zonzo": {"nome": "Vídeos: hamburgueria nova queridinha de BH (lenha), fila na porta", "url": "https://www.youtube.com/shorts/TapxLT7dPYA"}
   },
   "lugares": [
     {"nome": "Nimbos", "cat": "burger", "ig": "nimbosbar", "endereco": "Rua Sergipe, 629, Savassi", "fonte": "bf", "pos": 2},
@@ -22,7 +22,7 @@
     {"nome": "Eddie Fine Burgers", "cat": "burger", "fonte": "eg", "pos": 1},
     {"nome": "BM Burguer & Co", "cat": "burger", "fonte": "eg", "pos": 2},
     {"nome": "TT Burger", "cat": "burger", "fonte": "eg", "pos": 4},
-    {"nome": "Zonzo", "cat": "burger", "fonte": "zonzo", "pos": 1},
+    {"nome": "Zonzo Burger e Bar", "cat": "burger", "endereco": "Rua Barão de Macaúbas, 323, Santo Antônio", "fonte": "zonzo", "pos": 1},
 
     {"nome": "Casa Riuga", "cat": "bar", "ig": "casa.riuga", "endereco": "Rua Cláudio Manoel, 1124, Savassi", "fonte": "em", "pos": 1},
     {"nome": "Vizú Pizza Bar", "cat": "pizza", "ig": "vizupizzabar", "endereco": "Avenida Getúlio Vargas, 1445, Funcionários", "fonte": "em", "pos": 1},

@@ -4,7 +4,7 @@ name: Robô de hype
 on:
   push:
     branches: [main]
-    paths: [robo/robo_hype.py, robo/config.json, .github/workflows/robo-hype.yml]
+    paths: [robo/robo_hype.py, robo/config.json, data/curadoria.json, .github/workflows/robo-hype.yml]
   schedule:
     - cron: "0 10 * * *"
   workflow_dispatch:

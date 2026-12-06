@@ -590,8 +590,179 @@ def descobrir_lugares(novos, corte):
     return novas
 
 
+SUGERIDOS_F = os.path.join(ROOT, "data", "sugeridos.json")  # o que o robô já fez com cada sugestão do app
+CAT_OK = {"burger", "bar", "jap", "pizza", "mex", "cafe", "brunch", "doce"}
+
+
+def sugestoes():
+    """Lugares que as pessoas sugerem no app: o robô confere se existe em BH (mapa ou bio do Instagram) e põe no mapa.
+    Sugestão não dá hype: só faz o lugar aparecer; o hype vem dos posts."""
+    url, key = ENV("SUPABASE_URL"), ENV("SUPABASE_ANON_KEY")
+    if not (url and key):
+        return
+    feitos = json.load(open(SUGERIDOS_F, encoding="utf-8")) if os.path.exists(SUGERIDOS_F) else {}
+    since = urllib.parse.quote((NOW - timedelta(days=60)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    try:
+        req = urllib.request.Request(f"{url}/rest/v1/sugestoes?select=id,nome,ig,bairro,cat,created_at&created_at=gte.{since}&order=id",
+                                     headers={"apikey": key, "Authorization": "Bearer " + key})
+        rows = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    except Exception as e:
+        print("sugestões: não li a tabela:", e)
+        return
+    ja = {x["id"] for x in EXTRAS}
+    res, tentados = {}, 0
+    for r in rows:
+        sid = str(r["id"])
+        st = feitos.get(sid, {})
+        if st.get("fim") or st.get("tentativas", 0) >= 3 or tentados >= 15:
+            continue
+        nome = re.sub(r"\s+", " ", (r.get("nome") or "")).strip()[:80]
+        chave = norm(nome).strip()
+        ig = re.sub(r"[^a-z0-9_.]", "", (r.get("ig") or "").lower().lstrip("@")).strip(".")[:30] or None
+        if len(chave) < 3 or chave in REDES or NAO_LUGAR.search(chave) or is_rede(chave):
+            feitos[sid] = {"fim": "recusado"}
+            continue
+        if lugar_por_nome(nome) or (ig and ig in BY_IG):
+            feitos[sid] = {"fim": "já no mapa"}
+            continue
+        if "extra:" + chave in ja:
+            feitos[sid] = {"fim": "já no mapa"}
+            continue
+        tentados += 1
+        st["tentativas"] = st.get("tentativas", 0) + 1
+        bairro = (r.get("bairro") or "").strip()[:60]
+        loc = nominatim(f"{nome}, {bairro}, Belo Horizonte") if bairro else None
+        loc = (loc + (None,)) if loc else localizar({"nome": nome, "handles": [ig] if ig else []})
+        if not loc:
+            feitos[sid] = st
+            res[nome] = "sem endereço"
+            continue
+        lat, lng, addr, ig2 = loc
+        k = 900000 + int(hashlib.md5(chave.encode()).hexdigest(), 16) % 90000
+        cat = r.get("cat") if r.get("cat") in CAT_OK else next((c for c, rx in TEMA if re.search(rx, chave)), "bar")
+        EXTRAS.append({"k": k, "id": "extra:" + chave, "n": nome, "cat": cat, "lat": round(lat, 6), "lng": round(lng, 6),
+                       "addr": addr.split(", Região")[0][:120], "ig": ig2 or ig, "site": None, "tel": None, "conf": 0,
+                       "extra": True, "sug": True})
+        ja.add("extra:" + chave)
+        feitos[sid] = {"fim": "no mapa"}
+        res[nome] = "no mapa"
+    json.dump(feitos, open(SUGERIDOS_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    json.dump(EXTRAS, open(EXTRAS_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    print("sugestões:", len(rows), "na tabela |", res or "nada novo")
+
+
+def is_rede(chave):
+    try:  # mesma lista de franquias do importador
+        from importar_lugares import is_franquia
+        if is_franquia(chave):
+            return True
+    except Exception:
+        pass
+    return any(chave == r or chave.startswith(r + " ") for r in REDES)
+
+
+# ---------- pesquisa na web, como uma pessoa faria ----------
+def gemini_busca(prompt, tentativas=3):
+    """Gemini com a Busca Google ligada (grátis na cota do Gemini): acha listas, TikToks, posts e matérias, novos ou antigos."""
+    body = {"contents": [{"parts": [{"text": prompt}]}], "tools": [{"google_search": {}}], "generationConfig": {"temperature": 0.2}}
+    modelos = [gemini_model()] + [m for m in CFG.get("gemini_busca_modelos", ["gemini-flash-latest", "gemini-2.5-flash"]) if m != gemini_model()]
+    erro = None
+    for modelo in modelos:
+        for n in range(tentativas):
+            try:
+                r = post(f"{GEMINI}/models/{modelo}:generateContent", body, headers={"x-goog-api-key": ENV("GEMINI_KEY")}, timeout=180)
+                c = r["candidates"][0]
+                txt = "".join(p.get("text", "") for p in c["content"]["parts"])
+                fontes = [ch.get("web", {}).get("title", "") for ch in (c.get("groundingMetadata") or {}).get("groundingChunks", [])]
+                return txt, fontes, modelo
+            except urllib.error.HTTPError as e:
+                erro = f"{modelo}: HTTP {e.code} {e.read().decode('utf-8', 'ignore')[:200]}"
+                if e.code not in (429, 500, 502, 503, 504):
+                    break
+            except Exception as e:
+                erro = f"{modelo}: {e}"
+            time.sleep(15 * (n + 1))
+    raise RuntimeError(erro)
+
+
+def pesquisa_web():
+    """Pesquisa todo dia coisas como 'top hambúrguer de BH TikTok' e 'hamburgueria nova BH'. Cada lugar citado vira uma
+    menção da fonte 'web' (vale pela pesquisa, não por data do post); quem não está no mapa é localizado e entra."""
+    if not ENV("GEMINI_KEY"):
+        return []
+    out, novos_mapa, sem_end, erros = [], [], [], 0
+    ja = {x["id"] for x in EXTRAS}
+    for cat, q in CFG.get("pesquisas_web", []):
+        prompt = (f"Pesquise na internet (TikTok, Instagram, YouTube, blogs e matérias, de agora e dos últimos 2 anos): {q}. "
+                  f"Quero os lugares de {CFG['cidade']} que mais aparecem nesses vídeos, posts e listas, os que a galera mais comenta "
+                  "e os novos que estão bombando. Só lugares que existem e ficam em Belo Horizonte (ou Nova Lima). Sem redes grandes "
+                  "nem franquias nacionais. Até 15, do mais citado pro menos. Responda SÓ um JSON, sem texto antes ou depois: "
+                  "[{\"nome\": \"nome do lugar\", \"instagram\": \"@perfil ou null\", \"bairro\": \"bairro ou null\", "
+                  "\"endereco\": \"rua e número ou null\", \"citacoes\": quantas fontes diferentes citam (número)}]")
+        try:
+            txt, fontes, modelo = gemini_busca(prompt)
+            m = re.search(r"\[.*\]", txt, re.S)
+            arr = json.loads(m.group(0)) if m else []
+        except Exception as e:
+            erros += 1
+            print("pesquisa web", q, "->", str(e)[:300])
+            if erros >= 3:
+                print("pesquisa web: muitos erros, parando")
+                break
+            continue
+        tiktok = sum(1 for f in fontes if "tiktok" in f.lower())
+        print(f"pesquisa web [{modelo}] {q}: {len(arr)} lugares, {len(fontes)} fontes ({tiktok} TikTok)")
+        for pos, o in enumerate(arr[:15]):
+            if not isinstance(o, dict) or not o.get("nome"):
+                continue
+            nome = re.sub(r"\s+", " ", str(o["nome"])).strip()[:80]
+            chave = norm(nome).strip()
+            if len(chave) < 3 or chave in REDES or NAO_LUGAR.search(chave) or is_rede(chave):
+                continue
+            ig = re.sub(r"[^a-z0-9_.]", "", str(o.get("instagram") or "").lower().lstrip("@")).strip(".")[:30] or None
+            if ig in ("null", "none"):
+                ig = None
+            ks = lugar_por_nome(nome) or (({BY_IG[ig]}) if ig and ig in BY_IG else set())
+            if not ks and ig and compacto(ig) in BY_HANDLE:
+                ks = set(BY_HANDLE[compacto(ig)])
+            if not ks:
+                pid = "extra:" + chave
+                k = 900000 + int(hashlib.md5(chave.encode()).hexdigest(), 16) % 90000
+                if pid not in ja:
+                    end, bairro = str(o.get("endereco") or "").strip(), str(o.get("bairro") or "").strip()
+                    loc = None
+                    if end and end.lower() != "null":
+                        loc = nominatim(f"{end}, Belo Horizonte")
+                    if not loc and bairro and bairro.lower() != "null":
+                        loc = nominatim(f"{nome}, {bairro}, Belo Horizonte")
+                    loc = (loc + (None,)) if loc else localizar({"nome": nome, "handles": [ig] if ig else []})
+                    if not loc:
+                        sem_end.append(nome)
+                        continue
+                    lat, lng, addr, ig2 = loc
+                    EXTRAS.append({"k": k, "id": pid, "n": nome, "cat": cat, "lat": round(lat, 6), "lng": round(lng, 6),
+                                   "addr": (end if end and end.lower() != "null" else addr.split(", Região")[0])[:120],
+                                   "ig": ig2 or ig, "site": None, "tel": None, "conf": 0, "extra": True})
+                    ja.add(pid)
+                    novos_mapa.append(nome)
+                ks = {k}
+            out.append({"src": "web", "id": "web" + hashlib.md5((q + "|" + chave).encode()).hexdigest()[:16],
+                        "t": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "url": "https://www.tiktok.com/search?q=" + urllib.parse.quote(nome + " bh"),
+                        "eng": max(5, 80 - 6 * pos) * max(1, min(int(o.get("citacoes") or 1), 5)),
+                        "autor": "pesquisa:" + q, "k": sorted(ks), "c": [cat]})
+        time.sleep(4)
+    json.dump(EXTRAS, open(EXTRAS_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    print("pesquisa web:", len(out), "citações | novos no mapa:", novos_mapa or "nenhum", "| sem endereço:", sem_end or "nenhum")
+    return out
+
+
 def main():
     checar_chaves()
+    try:
+        sugestoes()
+    except Exception as e:  # sugestão é bônus: não derruba o robô
+        print("sugestões falhou:", e)
     mentions =json.load(open(MENTIONS_F, encoding="utf-8")) if os.path.exists(MENTIONS_F) else []
     vistos = json.load(open(VISTOS_F, encoding="utf-8")) if os.path.exists(VISTOS_F) else {}
     known = {m["id"] for m in mentions} | set(vistos)
@@ -622,6 +793,17 @@ def main():
         mentions += descobrir_lugares(novos, corte)
     except Exception as e:  # descoberta é bônus: não derruba o robô
         print("descobrir lugares falhou:", e)
+    try:
+        web = pesquisa_web()
+        if web:  # a pesquisa de hoje substitui a anterior: lugar que sumiu das listas perde o hype de web aos poucos
+            idx = {m["id"]: m for m in mentions}
+            for w in web:
+                if w["id"] in idx:
+                    idx[w["id"]].update(w)
+                else:
+                    mentions.append(w)
+    except Exception as e:
+        print("pesquisa web falhou:", e)
     mentions = [m for m in mentions if ts(m["t"]) >= corte]
     tpost = {p["id"]: p["t"] for p in novos}
     for pid in ANALISADOS:
@@ -643,8 +825,8 @@ def main():
         # hype = últimos 30 dias, com a semana atual pesando mais; delta = esta semana contra a anterior
         s1, s0 = score(w1), score(w0)
         cnt = lambda src: sum(1 for m in ms if m["src"] == src)
-        hype[k] = {"hype": score(ms, peso), "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"), "nw": cnt("nw"),
-                   "cr": len({m["autor"] for m in ms if m["autor"]}),
+        hype[k] = {"hype": score(ms, peso), "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"), "nw": cnt("nw"), "web": cnt("web"),
+                   "cr": len({m["autor"] for m in ms if m["autor"] and not m["autor"].startswith("pesquisa:")}),
                    "posts": [m["url"] for m in sorted(ms, key=lambda m: (-peso(m), -m["eng"]))[:3]],
                    "serie": [score([m for m in ms if 7 * i <= d(m) < 7 * (i + 1)]) for i in range(4)][::-1], "cats": temas(ms)}
     hype = {k: v for k, v in hype.items() if v["hype"] > 0 or v["delta"] != 0}

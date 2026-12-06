@@ -24,6 +24,23 @@
     "novo bar BH", "gastronomia BH", "onde comer BH", "melhores bares de BH", "cafeteria BH", "Comida di Buteco BH",
     "pizzaria Belo Horizonte", "restaurante japonês BH"
   ],
+  "pesquisas_web": [
+    ["burger", "top hamburguerias de Belo Horizonte no TikTok e Instagram"],
+    ["burger", "hamburgueria nova em BH que está bombando / viralizou"],
+    ["burger", "melhor smash burger de BH, hamburgueria hypada"],
+    ["burger", "hamburguerias mais famosas de BH segundo criadores de conteúdo de comida"],
+    ["bar", "bares mais hypados de BH no TikTok e Instagram"],
+    ["bar", "bar novo em BH que está bombando"],
+    ["bar", "melhores botecos e bares de Belo Horizonte para ir"],
+    ["jap", "japonês e sushi mais famoso e hypado de BH"],
+    ["pizza", "melhores pizzarias de BH, pizzaria viral no TikTok"],
+    ["cafe", "cafeterias mais famosas e hypadas de BH"],
+    ["brunch", "melhores brunchs e cafés da manhã de BH"],
+    ["doce", "docerias, sorveterias e sobremesas virais de BH"],
+    ["mex", "comida mexicana e tacos em BH mais recomendados"],
+    ["bar", "restaurantes e bares novos inaugurados em BH que estão lotados"],
+    ["burger", "lanchonete e hambúrguer de BH que vale a fila"]
+  ],
   "gemini_modelo": "",
   "graph_versao": "v27.0",
   "fotos_top_lugares": 40

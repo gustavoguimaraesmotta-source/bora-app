@@ -120,7 +120,12 @@ h3{font-size:17px;margin:18px 0 8px}
 .form label.chip:has(input:checked){background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .form label.chip:has(input:focus-visible){outline:3px solid var(--mus)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:14px}
-.form input[type=number],.form input[type=url],.vote-card input:not([type=checkbox]){width:100%;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);min-height:46px;margin-top:4px}
+.sug{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+.sug summary{cursor:pointer;font-size:15px;color:var(--mut);min-height:44px;display:flex;align-items:center;gap:6px;list-style:none}
+.sug summary::-webkit-details-marker{display:none}
+.sug summary b{color:var(--red)}
+.sug label{display:block;font-size:14px}
+.form input[name],.form input[type=number],.form input[type=url],.vote-card input:not([type=checkbox]){width:100%;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);min-height:46px;margin-top:4px}
 .big-btn{width:100%;min-height:48px;border:0;border-radius:14px;background:var(--red);color:#fff;font-weight:800;margin-top:8px}
 .dish img{width:140px;height:140px;object-fit:cover;border-radius:12px;display:block;background:var(--soft)}
 #vote{position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.45);display:none;place-items:center;padding:16px}
@@ -173,6 +178,19 @@ h3{font-size:17px;margin:18px 0 8px}
   <input class="search" id="q" type="search" placeholder="Nome, rua, bairro ou tipo de lugar" autocomplete="off">
   <div class="seg" id="sugg"></div>
   <div id="searchList"></div>
+  <details class="sug" id="sug">
+    <summary>Não achou um lugar? <b>Sugerir lugar</b></summary>
+    <form class="form" id="sugForm">
+      <label class="q">Nome do lugar<input name="nome" required maxlength="80" placeholder="Ex.: Zonzo Burger" autocomplete="off"></label>
+      <div class="two">
+        <label>Instagram (se souber)<input name="ig" maxlength="31" placeholder="@perfil" autocomplete="off"></label>
+        <label>Bairro<input name="bairro" maxlength="60" placeholder="Ex.: Savassi" autocomplete="off"></label>
+      </div>
+      <div class="seg" id="sugCat"></div>
+      <button class="big-btn">Mandar sugestão</button>
+      <p class="note" style="margin:0">O robô confere se o lugar existe em BH e põe no mapa na próxima rodada (1 vez por dia). Redes e franquias não entram.</p>
+    </form>
+  </details>
 </div></section>
 
 <section class="view" id="v-saved"><div class="pad">
@@ -193,6 +211,6 @@ h3{font-size:17px;margin:18px 0 8px}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="config.js?v=4"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

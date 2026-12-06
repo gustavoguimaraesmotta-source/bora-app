@@ -68,3 +68,18 @@ grant select, insert on links, avaliacoes, grupos to anon, authenticated;
 grant select, insert, update on votos to anon, authenticated;
 grant select on resumo to anon, authenticated;
 grant usage on all sequences in schema public to anon, authenticated;
+
+-- Lugares que as pessoas sugerem (o robô confere se existe em BH e põe no mapa)
+create table if not exists sugestoes (
+  id bigint generated always as identity primary key,
+  nome text not null check (char_length(nome) between 3 and 80),
+  ig text check (ig is null or ig ~ '^[A-Za-z0-9_.]{1,30}$'),
+  bairro text check (bairro is null or char_length(bairro) <= 60),
+  cat text check (cat is null or cat in ('burger','bar','jap','pizza','mex','cafe','brunch','doce')),
+  created_at timestamptz not null default now()
+);
+alter table sugestoes enable row level security;
+create policy "ler sugestoes" on sugestoes for select using (true);
+create policy "mandar sugestao" on sugestoes for insert with check (true);
+grant select, insert on sugestoes to anon, authenticated;
+grant usage on all sequences in schema public to anon, authenticated;

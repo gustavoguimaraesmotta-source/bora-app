@@ -738,6 +738,10 @@ def pesquisa_web():
                   "\"endereco\": \"rua e número ou null\", \"citacoes\": quantas fontes diferentes citam (número)}]")
         src = "web"
         try:
+            if not modelos_busca():
+                # sem cota grátis de busca: NÃO usa a memória da IA (testado em 06/12: inventou lugares e errou endereços)
+                print("pesquisa web: busca do Google sem cota grátis nesta conta; pulando")
+                break
             if modelos_busca():
                 txt, fontes, modelo = gemini_busca(prompt)
             else:
@@ -780,7 +784,7 @@ def pesquisa_web():
                     end, bairro = str(o.get("endereco") or "").strip(), str(o.get("bairro") or "").strip()
                     loc = None
                     if end and end.lower() != "null":
-                        loc = nominatim(f"{end}, Belo Horizonte")
+                        loc = nominatim(f"{nome}, {end}, Belo Horizonte", nome=nome)  # só vale se o mapa tiver o lugar com esse nome
                     if not loc and bairro and bairro.lower() != "null":
                         loc = nominatim(f"{nome}, {bairro}, Belo Horizonte", nome=nome)
                     loc = (loc + (None,)) if loc else localizar({"nome": nome, "handles": [ig] if ig else []})

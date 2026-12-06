@@ -121,6 +121,13 @@ def main(src="places.geojson", out="data/places.json"):
             old = {}
     next_k = max(old.values(), default=0) + 1
     places, seen, miss, fora = [], set(), {}, {}
+    # diagnóstico: como a base aberta registra lugares que deveriam estar no app
+    procurar = os.environ.get("PROCURAR", "nimbus|zonzo|juicy|breik")
+    for ft in feats:
+        p = ft.get("properties", {})
+        nm = (as_obj(p.get("names")) or {}).get("primary") if isinstance(as_obj(p.get("names")), dict) else None
+        if nm and re.search(procurar, nm, re.I):
+            print("ACHADO:", nm, "| conf", p.get("confidence"), "| cats", cat_candidates(p)[:6], "| brand", bool(is_chain_brand(p)))
     for ft in feats:
         p = ft.get("properties", {})
         cands = cat_candidates(p)

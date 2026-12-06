@@ -385,9 +385,9 @@ def noticias():
                 desc = re.sub(r"<[^>]+>", " ", it.findtext("description") or "")
                 fonte = it.findtext("source") or ""
                 # tira o nome do veículo ("... - Itatiaia"): senão "Bar Itatiaia" ganha hype de toda matéria da rádio
-                for s in filter(None, {fonte, fonte.split(" ")[0] if fonte else ""}):
-                    titulo = titulo.replace(" - " + s, " ")
-                    desc = desc.replace(s, " ")
+                if len(fonte) >= 4:
+                    titulo = titulo.replace(" - " + fonte, " ")
+                    desc = desc.replace(fonte, " ")
                 pid = "nw" + re.sub(r"\W", "", norm(titulo))[:60]  # mesma matéria em buscas diferentes = um item só
                 itens[pid] = {"src": "nw", "id": pid, "t": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
                               "txt": titulo + " " + desc, "autor": fonte or None, "url": link, "eng": 0}

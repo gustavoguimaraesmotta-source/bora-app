@@ -112,6 +112,51 @@ for n, ks in _by_name.items():
         continue
     NAMES.append((re.compile(r"\b" + re.escape(n) + r"\b"), ks))
 
+# Nome "de verdade" do lugar, sem o tipo: "Nimbos Bar" -> "nimbos", "Hamburgueria Django" -> "django".
+# Os posts quase sempre falam só o nome curto (ou o @), então indexa ele também.
+TIPOS = set("""bar bares hamburgueria hamburguer hamburger burger burgers burguer burgueria restaurante pizzaria
+cafe cafeteria lanchonete lanches boteco botequim choperia pub bistro bistrot cozinha artesanal gourmet sushi temaki
+japones japonesa shop house grill steakhouse e and & bh oficial delivery food smash doceria sorveteria gelateria
+cervejaria brewery emporio espaco casa de da do""".split())
+
+
+def nucleo(n):
+    w = n.split()
+    while w and w[0] in TIPOS:
+        w.pop(0)
+    while w and w[-1] in TIPOS:
+        w.pop()
+    return " ".join(w)
+
+
+_by_core = {}
+for n, ks in _by_name.items():
+    c = nucleo(n)
+    if c and c != n:
+        _by_core.setdefault(c, set()).update(ks)
+for c, ks in _by_core.items():
+    if c in _by_name or c in REDES or len(ks) > 3:  # já é nome de outro lugar, ou ambíguo demais
+        continue
+    if len(c.replace(" ", "")) < 5 or all(w in COMMON or w in TIPOS for w in c.split()):
+        continue
+    NAMES.append((re.compile(r"\b" + re.escape(c) + r"\b"), sorted(ks)))
+    _by_name.setdefault(c, sorted(ks))
+# @ do lugar: o da base e o "compacto" do nome (ex.: @nimbos.bar, @nimbosbar, @nimbos_bh -> nimbos)
+def compacto(s):
+    s = re.sub(r"[^a-z0-9]", "", s.lower())
+    for suf in ("oficial", "official", "delivery", "bh", "bhz", "beaga", "bar", "burger", "burguer", "hamburgueria", "restaurante", "pizzaria", "cafe"):
+        if s.endswith(suf) and len(s) - len(suf) >= 4:
+            s = s[: -len(suf)]
+    return s
+
+
+BY_HANDLE = {}
+for c in list(_by_core) + list(_by_name):
+    ks = _by_name.get(c) or sorted(_by_core.get(c, []))
+    k = compacto(c)
+    if len(k) >= 5 and len(ks) <= 3 and c not in REDES and not all(w in COMMON or w in TIPOS for w in c.split()):
+        BY_HANDLE.setdefault(k, ks)
+
 
 # o texto precisa falar de BH pra valer achar pelo nome (senão "São José" casa com vídeo de qualquer lugar)
 BH_RX = re.compile(r"\b(bh|bhz|beaga|belo horizonte|belohorizonte|savassi|lourdes|funcionarios|santa tereza|pampulha|"
@@ -121,7 +166,13 @@ BH_RX = re.compile(r"\b(bh|bhz|beaga|belo horizonte|belohorizonte|savassi|lourde
 
 def match(text, exige_bh=True):
     t = norm(text)
-    found = {BY_IG[h] for h in re.findall(r"@([a-z0-9_.]+)", t) if h in BY_IG}
+    found = set()
+    for h in re.findall(r"@([a-z0-9_.]+)", (text or "").lower()):
+        h = h.rstrip(".")
+        if h in BY_IG:
+            found.add(BY_IG[h])
+        elif compacto(h) in BY_HANDLE:
+            found.update(BY_HANDLE[compacto(h)])
     if not found and (not exige_bh or BH_RX.search(t)):
         for rx, ks in NAMES:
             if rx.search(t):
@@ -182,9 +233,15 @@ def lugar_por_nome(nome):
     n = re.sub(r"\s+", " ", norm(nome)).strip()
     if n in REDES:
         return set()
-    ks = _by_name.get(n)
-    if ks and len(ks) <= 3:
-        return set(ks)
+    for chave in (n, nucleo(n)):  # "Nimbos Burger" -> "nimbos"
+        if chave in REDES:
+            return set()
+        ks = _by_name.get(chave)
+        if ks and len(ks) <= 3:
+            return set(ks)
+    k = compacto(n)
+    if k in BY_HANDLE:
+        return set(BY_HANDLE[k])
     return match(nome, exige_bh=False)
 
 
@@ -375,6 +432,8 @@ def score(ms, w=lambda m: 1):
     # post/matéria de lista (vários lugares) vale metade pra cada lugar
     raw = sum(w(m) * (1 if len(m.get("k") or [1]) <= 1 else 0.5) * (math.log1p(m["eng"]) + 1) for m in ms)
     raw *= 1 + 0.3 * max(0, len({m["autor"] for m in ms if m["autor"]}) - 1)
+    if len(ms) == 1:  # um post só não é hype: precisa de vários falando
+        raw *= 0.5
     return round(100 * (1 - math.exp(-raw / 12)))
 
 

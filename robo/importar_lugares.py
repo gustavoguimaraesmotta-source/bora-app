@@ -91,6 +91,19 @@ def name_key(name):
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", s.replace("'", ""))).strip()
 
 
+NOME_CAT = [("burger", r"burg|hamb|smash"), ("pizza", r"pizz"), ("jap", r"sushi|japon|temaki|ramen|izakaya|poke"),
+            ("cafe", r"\bcaf[eé]|coffee|cafeteria"), ("doce", r"doce|gelat|sorvet|brigadeir|confeitar|a[cç]a[ií]"),
+            ("mex", r"mexic|taco|burrito"), ("brunch", r"brunch"), ("bar", r"\bbar\b|boteco|botequim|choperia|pub\b|cervej")]
+
+
+def extra_cats(cands, name, principal):
+    """Outras categorias do lugar (ex.: Nimbos é bar e também hamburgueria), pela base e pelo nome."""
+    s = {LOOKUP[c] for c in cands if c in LOOKUP}
+    s |= {cat for cat, rx in NOME_CAT if re.search(rx, name, re.I)}
+    s.discard(principal)
+    return sorted(s) or None
+
+
 def is_franquia(name):
     k = name_key(name)
     return any(k == f or k.startswith(f + " ") for f in FRANQUIAS)
@@ -122,7 +135,7 @@ def main(src="places.geojson", out="data/places.json"):
     next_k = max(old.values(), default=0) + 1
     places, seen, miss, fora = [], set(), {}, {}
     # diagnóstico: como a base aberta registra lugares que deveriam estar no app
-    procurar = os.environ.get("PROCURAR", "nimbus|zonzo|juicy|breik")
+    procurar = os.environ.get("PROCURAR", "nimbos|zonzo|juicy|foraster|ferris|sal 15")
     for ft in feats:
         p = ft.get("properties", {})
         nm = (as_obj(p.get("names")) or {}).get("primary") if isinstance(as_obj(p.get("names")), dict) else None
@@ -132,6 +145,10 @@ def main(src="places.geojson", out="data/places.json"):
         p = ft.get("properties", {})
         cands = cat_candidates(p)
         app = pick_cat(cands)
+        if not app and any(w in " ".join(cands) for w in ("restaurant", "fast_food", "food", "bar", "pub")):
+            # restaurante genérico / fast food com nome que diz o que é (ex.: "Hamburgueria X", "X Burger")
+            nm0 = (as_obj(p.get("names")) or {}).get("primary") if isinstance(as_obj(p.get("names")), dict) else ""
+            app = next((cat for cat, rx in NOME_CAT if re.search(rx, nm0 or "", re.I)), None)
         if not app:
             if any(w in " ".join(cands) for w in ("restaurant", "food", "bar", "cafe", "dessert")):
                 miss[cands[0]] = miss.get(cands[0], 0) + 1
@@ -142,7 +159,8 @@ def main(src="places.geojson", out="data/places.json"):
         name = names.get("primary") if isinstance(names, dict) else None
         if not name:
             continue
-        if any("fast_food" in c for c in cands) or is_franquia(name) or is_chain_brand(p):
+        # fast food de rede sai pela lista/marca; hamburgueria local marcada como "fast food" na base continua
+        if is_franquia(name) or is_chain_brand(p):
             fora["franquia/fast food"] = fora.get("franquia/fast food", 0) + 1
             continue
         lng, lat = ft["geometry"]["coordinates"][:2]
@@ -157,7 +175,7 @@ def main(src="places.geojson", out="data/places.json"):
         else:
             k, next_k = next_k, next_k + 1
         places.append({
-            "k": k, "id": pid, "n": name.strip(), "cat": app,
+            "k": k, "id": pid, "n": name.strip(), "cat": app, "cats": extra_cats(cands, name, app),
             "lat": round(lat, 6), "lng": round(lng, 6),
             "addr": (addr.get("freeform") if isinstance(addr, dict) else None),
             "ig": ig_handle(p.get("socials"), p.get("websites")),

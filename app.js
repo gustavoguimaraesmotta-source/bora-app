@@ -33,7 +33,7 @@ async function sb(path, opt = {}) {
 
 /* ---------- filtros ---------- */
 const filtered = () => P.filter(p =>
-  (S.cat === 'all' || p.cat === S.cat) &&
+  (S.cat === 'all' || p.cat === S.cat || (p.cats || []).includes(S.cat)) &&
   (!S.price || (R[p.k]?.preco && R[p.k].preco <= S.price)) &&
   (!S.hot || (hy(p)?.hype || 0) >= 50));
 
@@ -114,6 +114,15 @@ function renderRank() {
   if (S.rank === 'up') a = a.filter(p => hy(p)?.delta > 0).sort((x, y) => hy(y).delta - hy(x).delta);
   if (S.rank === 'top') a = a.filter(p => hy(p)?.hype > 0).sort((x, y) => hy(y).hype - hy(x).hype);
   if (S.rank === 'valeu') a = a.filter(p => R[p.k]?.n_valeu >= 3).sort((x, y) => R[y.k].valeu - R[x.k].valeu);
+  // a mesma casa com 2 ou 3 unidades aparece uma vez só (a mais perto, se a localização estiver ligada)
+  const vistos = new Map();
+  for (const p of a) {
+    const n = norm(p.n);
+    const ja = vistos.get(n);
+    if (!ja) vistos.set(n, p);
+    else if (S.me && dist(p) < dist(ja)) vistos.set(n, p);
+  }
+  a = [...vistos.values()];
   let msg = 'Nenhum lugar com esses filtros.';
   if (S.rank !== 'valeu' && !hasHype()) msg = 'O robô de tendências ainda não começou a coletar. Quando ele estiver ligado, o ranking do que está viralizando aparece aqui.';
   if (S.rank === 'valeu' && !Object.keys(R).length) msg = 'Ainda ninguém contou se valeu o hype. Abra um lugar em que você foi e conte!';

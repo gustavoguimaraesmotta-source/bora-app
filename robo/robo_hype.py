@@ -689,8 +689,8 @@ def gemini_busca(prompt, tentativas=3):
                 if modelo not in _BUSCA_ERROS:
                     _BUSCA_ERROS.add(modelo)
                     print("pesquisa web: erro no", erro)
-                if e.code not in (429, 500, 502, 503, 504):
-                    _BUSCA_RUINS.add(modelo)  # não serve pra busca: nem tenta de novo nas próximas pesquisas
+                if e.code not in (429, 500, 502, 503, 504) or "billing" in erro:
+                    _BUSCA_RUINS.add(modelo)  # sem cota grátis de busca / não serve: nem tenta de novo
                     break
             except Exception as e:
                 erro = f"{modelo}: {e}"
@@ -736,8 +736,19 @@ def pesquisa_web():
                   "nem franquias nacionais. Até 15, do mais citado pro menos. Responda SÓ um JSON, sem texto antes ou depois: "
                   "[{\"nome\": \"nome do lugar\", \"instagram\": \"@perfil ou null\", \"bairro\": \"bairro ou null\", "
                   "\"endereco\": \"rua e número ou null\", \"citacoes\": quantas fontes diferentes citam (número)}]")
+        src = "web"
         try:
-            txt, fontes, modelo = gemini_busca(prompt)
+            if modelos_busca():
+                txt, fontes, modelo = gemini_busca(prompt)
+            else:
+                # busca do Google sem cota grátis: usa o que a IA já sabe dos lugares famosos (de graça), marcado à parte
+                src, fontes, modelo = "ia", [], gemini_model()
+                txt = gemini(f"Do que você sabe da internet (TikTok, Instagram, YouTube, blogs, matérias): {q}. "
+                             f"Liste os lugares de {CFG['cidade']} mais famosos e comentados nesse tema, incluindo os que "
+                             "viralizaram. Só lugares que você tem certeza que existem em Belo Horizonte (ou Nova Lima); "
+                             "não invente. Sem redes grandes nem franquias nacionais. Até 15, do mais famoso pro menos. "
+                             "Responda SÓ um JSON: [{\"nome\": \"...\", \"instagram\": \"@perfil ou null\", \"bairro\": "
+                             "\"bairro ou null\", \"endereco\": \"rua e número ou null\", \"citacoes\": 1}]", json_out=True)
             m = re.search(r"\[.*\]", txt, re.S)
             arr = json.loads(m.group(0)) if m else []
         except Exception as e:
@@ -783,10 +794,10 @@ def pesquisa_web():
                     ja.add(pid)
                     novos_mapa.append(nome)
                 ks = {k}
-            out.append({"src": "web", "id": "web" + hashlib.md5((q + "|" + chave).encode()).hexdigest()[:16],
+            out.append({"src": src, "id": src + hashlib.md5((q + "|" + chave).encode()).hexdigest()[:16],
                         "t": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
                         "url": "https://www.tiktok.com/search?q=" + urllib.parse.quote(nome + " bh"),
-                        "eng": max(5, 80 - 6 * pos) * max(1, min(int(o.get("citacoes") or 1), 5)),
+                        "eng": max(5, 80 - 6 * pos) * max(1, min(int(re.sub(r"\D", "", str(o.get("citacoes") or "1")) or 1), 5)),
                         "autor": "pesquisa:" + q, "k": sorted(ks), "c": [cat]})
         time.sleep(4)
     json.dump(EXTRAS, open(EXTRAS_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
@@ -862,7 +873,7 @@ def main():
         # hype = últimos 30 dias, com a semana atual pesando mais; delta = esta semana contra a anterior
         s1, s0 = score(w1), score(w0)
         cnt = lambda src: sum(1 for m in ms if m["src"] == src)
-        hype[k] = {"hype": score(ms, peso), "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"), "nw": cnt("nw"), "web": cnt("web"),
+        hype[k] = {"hype": score(ms, peso), "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"), "nw": cnt("nw"), "web": cnt("web"), "ia": cnt("ia"),
                    "cr": len({m["autor"] for m in ms if m["autor"] and not m["autor"].startswith("pesquisa:")}),
                    "posts": [m["url"] for m in sorted(ms, key=lambda m: (-peso(m), -m["eng"]))[:3]],
                    "serie": [score([m for m in ms if 7 * i <= d(m) < 7 * (i + 1)]) for i in range(4)][::-1], "cats": temas(ms)}

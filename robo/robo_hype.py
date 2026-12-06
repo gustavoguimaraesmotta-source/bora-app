@@ -237,6 +237,16 @@ def instagram():
     base = f"https://graph.facebook.com/{CFG['graph_versao']}"
     fields = "id,caption,permalink,timestamp,like_count,comments_count,media_type"
     posts = []
+    # criadores primeiro: são poucas chamadas e o sinal mais forte (a Meta limita chamadas por hora)
+    for user in CFG["instagram_criadores"]:
+        try:
+            q = f"business_discovery.username({user}){{media.limit(25){{{fields}}}}}"
+            for m in get(f"{base}/{uid}", {"fields": q, "access_token": tok})["business_discovery"]["media"]["data"]:
+                posts.append({"src": "ig", "id": m["id"], "t": m.get("timestamp"), "txt": m.get("caption") or "",
+                              "url": m.get("permalink"), "eng": (m.get("like_count") or 0) + 2 * (m.get("comments_count") or 0),
+                              "autor": user.lower()})
+        except Exception as e:
+            print("criador", user, e)
     for tag in CFG["instagram_hashtags"][:30]:
         try:
             hid = get(f"{base}/ig_hashtag_search", {"user_id": uid, "q": tag, "access_token": tok})["data"][0]["id"]
@@ -247,15 +257,6 @@ def instagram():
                                   "autor": None})
         except Exception as e:
             print("hashtag", tag, e)
-    for user in CFG["instagram_criadores"]:
-        try:
-            q = f"business_discovery.username({user}){{media.limit(25){{{fields}}}}}"
-            for m in get(f"{base}/{uid}", {"fields": q, "access_token": tok})["business_discovery"]["media"]["data"]:
-                posts.append({"src": "ig", "id": m["id"], "t": m.get("timestamp"), "txt": m.get("caption") or "",
-                              "url": m.get("permalink"), "eng": (m.get("like_count") or 0) + 2 * (m.get("comments_count") or 0),
-                              "autor": user.lower()})
-        except Exception as e:
-            print("criador", user, e)
     print("instagram:", len(posts), "posts")
     return posts
 

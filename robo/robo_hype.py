@@ -462,10 +462,19 @@ def temas(ms):
     return sorted(c for c, n in cont.items() if n >= max(1, len(ms) * 0.3)) or None
 
 
+FATOR = {"pf": 0.35}  # post do próprio lugar vale menos que post de outra pessoa
+
+
+def criador(m):
+    """Quem falou do lugar é outra pessoa (não o próprio perfil, nem ranking/pesquisa)."""
+    a = m.get("autor") or ""
+    return bool(a) and not a.startswith(("@", "lista:", "pesquisa:"))
+
+
 def score(ms, w=lambda m: 1):
     # post/matéria de lista (vários lugares) vale metade pra cada lugar
-    raw = sum(w(m) * (1 if len(m.get("k") or [1]) <= 1 else 0.5) * (math.log1p(m["eng"]) + 1) for m in ms)
-    raw *= 1 + 0.3 * max(0, len({m["autor"] for m in ms if m["autor"]}) - 1)
+    raw = sum(w(m) * FATOR.get(m["src"], 1) * (1 if len(m.get("k") or [1]) <= 1 else 0.5) * (math.log1p(m["eng"]) + 1) for m in ms)
+    raw *= 1 + 0.3 * max(0, len({m["autor"] for m in ms if criador(m)}) - 1)
     if len(ms) == 1:  # um post só não é hype: precisa de vários falando
         raw *= 0.5
     return round(100 * (1 - math.exp(-raw / 12)))
@@ -809,6 +818,91 @@ def pesquisa_web():
     return out
 
 
+# ---------- lugares bombados com fonte (data/curadoria.json) ----------
+CURADORIA_F = os.path.join(ROOT, "data", "curadoria.json")
+_FONTES = {}
+
+
+def peso_lista(fonte, pos):
+    if fonte == "bf":  # top 50 do Brasil: quanto mais alto, mais vale
+        return max(60, 420 - 10 * int(pos or 50))
+    return {1: 300, 2: 200, 3: 150, 4: 100}.get(int(pos or 4), 80)
+
+
+def perfil_instagram(handle):
+    """Posts recentes do Instagram do próprio lugar: curtidas e comentários de verdade (business_discovery, grátis)."""
+    tok, uid = ENV("IG_TOKEN"), ENV("IG_USER_ID")
+    q = (f"business_discovery.username({handle}){{username,followers_count,biography,"
+         "media.limit(10){id,like_count,comments_count,timestamp,permalink}}")
+    return get(f"https://graph.facebook.com/{CFG['graph_versao']}/{uid}", {"fields": q, "access_token": tok})["business_discovery"]
+
+
+def curadoria():
+    """Cada lugar da lista com fonte vira: 1 menção 'ls' (ranking/matéria, renovada todo dia enquanto estiver na lista)
+    + menções 'pf' (posts do próprio Instagram nos últimos 30 dias). Quem não está no mapa é conferido e entra."""
+    if not os.path.exists(CURADORIA_F):
+        return []
+    cur = json.load(open(CURADORIA_F, encoding="utf-8"))
+    _FONTES.update(cur.get("fontes", {}))
+    fontes, out, novos_mapa, sem_end, perfis, erros_ig = cur.get("fontes", {}), [], [], [], 0, 0
+    ja = {x["id"]: x for x in EXTRAS}
+    by_k = {p["k"]: p for p in PLACES}
+    ig_ok = bool(ENV("IG_TOKEN") and ENV("IG_USER_ID"))
+    corte = NOW - timedelta(days=30)
+    for e in cur.get("lugares", []):
+        nome, cat, ig = e["nome"], e.get("cat", "bar"), (e.get("ig") or "").lower() or None
+        chave = norm(nome).strip()
+        if is_rede(chave):
+            continue
+        ks = (({BY_IG[ig]}) if ig and ig in BY_IG else set()) or lugar_por_nome(nome)
+        pid = "extra:" + chave
+        if not ks and pid in ja:
+            ks = {ja[pid]["k"]}
+        if not ks:
+            loc = localizar({"nome": nome, "handles": [ig] if ig else []})
+            if not loc:
+                sem_end.append(nome)
+                continue
+            lat, lng, addr, ig2 = loc
+            k = 900000 + int(hashlib.md5(chave.encode()).hexdigest(), 16) % 90000
+            EXTRAS.append({"k": k, "id": pid, "n": nome, "cat": cat, "lat": round(lat, 6), "lng": round(lng, 6),
+                           "addr": addr.split(", Região")[0][:120], "ig": ig2 or ig, "site": None, "tel": None,
+                           "conf": 0, "extra": True})
+            ja[pid] = EXTRAS[-1]
+            novos_mapa.append(nome)
+            ks = {k}
+        ks = sorted(ks)
+        f = fontes.get(e.get("fonte"), {})
+        out.append({"src": "ls", "id": "ls" + hashlib.md5((str(e.get("fonte")) + "|" + chave).encode()).hexdigest()[:16],
+                    "t": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"), "url": f.get("url"), "eng": peso_lista(e.get("fonte"), e.get("pos")),
+                    "autor": "lista:" + str(e.get("fonte")), "k": ks, "c": [cat]})
+        # Instagram do lugar: o da lista ou o da base (só se for um lugar só)
+        h = ig or (by_k[ks[0]].get("ig") if len(ks) == 1 and ks[0] in by_k else None)
+        if not (h and ig_ok) or erros_ig >= 3:
+            continue
+        try:
+            bd = perfil_instagram(h)
+            perfis += 1
+        except Exception as ex:
+            erros_ig += 1 if "limit" in str(ex).lower() else 0
+            print("curadoria: perfil", h, str(ex)[:150])
+            continue
+        for m in (bd.get("media") or {}).get("data", []):
+            try:
+                t = datetime.strptime(m["timestamp"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+            except Exception:
+                continue
+            if t < corte:
+                continue
+            out.append({"src": "pf", "id": "pf" + str(m["id"]), "t": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "url": m.get("permalink"),
+                        "eng": int(m.get("like_count") or 0) + 2 * int(m.get("comments_count") or 0),
+                        "autor": "@" + h, "k": ks, "c": [cat]})
+    json.dump(EXTRAS, open(EXTRAS_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    print("curadoria:", sum(1 for m in out if m["src"] == "ls"), "lugares com fonte |", perfis, "perfis lidos,",
+          sum(1 for m in out if m["src"] == "pf"), "posts | novos no mapa:", novos_mapa or "nenhum", "| sem endereço:", sem_end or "nenhum")
+    return out
+
+
 def main():
     checar_chaves()
     try:
@@ -846,7 +940,7 @@ def main():
     except Exception as e:  # descoberta é bônus: não derruba o robô
         print("descobrir lugares falhou:", e)
     try:
-        web = pesquisa_web()
+        web = curadoria() + pesquisa_web()
         if web:  # a pesquisa de hoje substitui a anterior: lugar que sumiu das listas perde o hype de web aos poucos
             idx = {m["id"]: m for m in mentions}
             for w in web:
@@ -872,15 +966,17 @@ def main():
     hype = {}
     for k, ms in per.items():
         d = lambda m: (NOW - ts(m["t"])).days
-        w1 = [m for m in ms if d(m) < 7]
-        w0 = [m for m in ms if 7 <= d(m) < 14]
+        mv = [m for m in ms if m["src"] not in ("ls", "web")]  # ranking/lista é renovado todo dia: não entra no "subiu/caiu"
+        w1 = [m for m in mv if d(m) < 7]
+        w0 = [m for m in mv if 7 <= d(m) < 14]
         # hype = últimos 30 dias, com a semana atual pesando mais; delta = esta semana contra a anterior
         s1, s0 = score(w1), score(w0)
         cnt = lambda src: sum(1 for m in ms if m["src"] == src)
-        hype[k] = {"hype": score(ms, peso), "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"), "nw": cnt("nw"), "web": cnt("web"), "ia": cnt("ia"),
-                   "cr": len({m["autor"] for m in ms if m["autor"] and not m["autor"].startswith("pesquisa:")}),
-                   "posts": [m["url"] for m in sorted(ms, key=lambda m: (-peso(m), -m["eng"]))[:3]],
-                   "serie": [score([m for m in ms if 7 * i <= d(m) < 7 * (i + 1)]) for i in range(4)][::-1], "cats": temas(ms)}
+        hype[k] = {"hype": score(ms, peso), "delta": s1 - s0, "ig": cnt("ig"), "yt": cnt("yt"), "tt": cnt("tt"), "nw": cnt("nw"), "web": cnt("web"), "ls": cnt("ls"), "pf": cnt("pf"),
+                   "listas": sorted({_FONTES.get(m["autor"][6:], {}).get("nome", "") for m in ms if m["src"] == "ls"} - {""}) or None,
+                   "cr": len({m["autor"] for m in ms if criador(m)}),
+                   "posts": [m["url"] for m in sorted(ms, key=lambda m: (-peso(m), -m["eng"])) if m.get("url")][:3],
+                   "serie": [score([m for m in mv if 7 * i <= d(m) < 7 * (i + 1)]) for i in range(4)][::-1], "cats": temas(ms)}
     hype = {k: v for k, v in hype.items() if v["hype"] > 0 or v["delta"] != 0}
     fotos(hype)
     json.dump(mentions, open(MENTIONS_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))

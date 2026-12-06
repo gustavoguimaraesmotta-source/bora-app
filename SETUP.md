@@ -27,7 +27,7 @@ Depois de configurar, rode o robô em **Actions > Robô de hype > Run workflow**
 3. **Credenciais > Criar credenciais > Chave de API**.
 4. Crie o secret `YT_KEY`.
 
-## 4. Instagram: hashtags, criadores e fotos dos lugares (o principal)
+## 4. Instagram: hashtags, criadores e fotos dos lugares (o principal) ✅ feito (06/12/2026: conta @boraa.bh, página Bora BH, app Bora BH Robo; token vence ~04/02/2027)
 Precisa de: uma conta Instagram **profissional** (Criador ou Empresa) ligada a uma **Página do Facebook**.
 1. No Instagram: Configurações > Tipo de conta > mudar para conta profissional. Ligue a uma Página do Facebook (pode criar uma página "Bora BH").
 2. Em https://developers.facebook.com crie um app (tipo **Business**).

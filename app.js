@@ -337,6 +337,8 @@ async function loadResumo() {
   setView(store.get('view', 'map'));
   try {
     P = await (await fetch('data/places.json', { cache: 'no-cache' })).json();
+    // lugares novos que a base aberta ainda não tem (o robô acha pelos posts e põe aqui)
+    try { P = P.concat(await (await fetch('data/extras.json', { cache: 'no-cache' })).json()); } catch {}
     BYK = new Map(P.map(p => [p.k, p]));
     S.saved = new Set([...S.saved].filter(k => BYK.has(k)));
   } catch { toast('Não deu pra carregar os lugares. Verifique a internet.'); }

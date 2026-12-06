@@ -13,12 +13,16 @@ Cada fonte só roda se a chave dela estiver configurada (GitHub > Settings > Sec
   SUPABASE_URL, SUPABASE_ANON_KEY -> links do TikTok enviados no app
 Sem nenhuma chave, ele só recalcula o hype com o que já tem.
 """
-import json, math, os, re, time, unicodedata, urllib.error, urllib.parse, urllib.request
+import hashlib, json, math, os, re, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CFG = json.load(open(os.path.join(ROOT, "robo", "config.json"), encoding="utf-8"))
 PLACES = json.load(open(os.path.join(ROOT, "data", "places.json"), encoding="utf-8"))
+EXTRAS_F = os.path.join(ROOT, "data", "extras.json")  # lugares que a base aberta não tem, achados pelo robô
+FALTA_F = os.path.join(ROOT, "data", "faltando.json")  # citados nos posts mas ainda sem endereço
+EXTRAS = json.load(open(EXTRAS_F, encoding="utf-8")) if os.path.exists(EXTRAS_F) else []
+PLACES += EXTRAS
 MENTIONS_F = os.path.join(ROOT, "data", "mentions.json")
 VISTOS_F = os.path.join(ROOT, "data", "vistos.json")  # posts já analisados sem lugar: não gasta a IA de novo
 HYPE_F = os.path.join(ROOT, "data", "hype.json")
@@ -246,6 +250,7 @@ def lugar_por_nome(nome):
 
 
 ANALISADOS = []  # ids que a IA leu de verdade (lote sem falha)
+FALTANDO = []  # (nome dito pela IA, id do post) quando o lugar não está na base
 
 
 def gemini_match(texts, lote_tam=15, max_lotes=20):
@@ -276,6 +281,8 @@ def gemini_match(texts, lote_tam=15, max_lotes=20):
                     ks = lugar_por_nome(nome)
                     ditos.append(f"{nome}{' -> ok' if ks else ' (não está na base)'}")
                     ks_post |= ks
+                    if not ks:
+                        FALTANDO.append((nome, lote[int(o["i"])][0]))
                 if ks_post:
                     out[lote[int(o["i"])][0]] = ks_post
         except Exception as e:  # cota ou formato: segue sem a IA
@@ -465,6 +472,111 @@ def checar_chaves():
             print("gemini: ERRO:", e)
 
 
+# ---------- lugares que faltam na base ----------
+BBOX_BH = (-44.07, -20.06, -43.85, -19.77)  # oeste, sul, leste, norte
+END_RX = re.compile(r"((?:rua|r\.|avenida|av\.|alameda|al\.|pra[cç]a|p[cç]\.|rodovia)\s+[^\n|•·,;]{3,60}?(?:,?\s*n?[º°.]?\s*\d{1,5})?)(?=$|[\n|•·;,-])", re.I)
+
+
+def nominatim(q):
+    """Busca grátis no OpenStreetMap, só dentro de BH (1 pedido por segundo, como a política deles pede)."""
+    time.sleep(1.2)
+    r = get("https://nominatim.openstreetmap.org/search", {
+        "format": "json", "limit": 1, "countrycodes": "br", "bounded": 1,
+        "viewbox": f"{BBOX_BH[0]},{BBOX_BH[3]},{BBOX_BH[2]},{BBOX_BH[1]}", "q": q})
+    if r:
+        return float(r[0]["lat"]), float(r[0]["lon"]), r[0].get("display_name", "")
+    return None
+
+
+def bio_instagram(handle):
+    tok, uid = ENV("IG_TOKEN"), ENV("IG_USER_ID")
+    if not (tok and uid):
+        return None
+    q = f"business_discovery.username({handle}){{name,username,biography,website}}"
+    return get(f"https://graph.facebook.com/{CFG['graph_versao']}/{uid}", {"fields": q, "access_token": tok})["business_discovery"]
+
+
+def localizar(e):
+    """Acha o endereço: 1) OpenStreetMap pelo nome; 2) endereço escrito na bio do Instagram do lugar."""
+    achou = nominatim(f"{e['nome']}, Belo Horizonte")
+    if achou:
+        return achou + (None,)
+    for h in e.get("handles", [])[:2]:
+        try:
+            bd = bio_instagram(h)
+        except Exception as ex:
+            print("descobrir: bio de", h, ex)
+            continue
+        bio = (bd or {}).get("biography") or ""
+        for end in END_RX.findall(bio):
+            achou = nominatim(f"{end.strip()}, Belo Horizonte")
+            if achou:
+                return achou + (bd.get("username") or h,)
+    return None
+
+
+def descobrir_lugares(novos, corte):
+    """Junta os lugares que a IA citou e não estão na base; com 2+ posts, procura o endereço e põe no mapa."""
+    falta = json.load(open(FALTA_F, encoding="utf-8")) if os.path.exists(FALTA_F) else {}
+    by_id = {p["id"]: p for p in novos}
+    for nome, pid in FALTANDO:
+        chave = re.sub(r"\s+", " ", norm(nome)).strip()
+        if len(chave) < 4 or chave in REDES or all(w in COMMON or w in TIPOS for w in chave.split()):
+            continue
+        p = by_id.get(pid)
+        if not p:
+            continue
+        e = falta.setdefault(chave, {"nome": nome.strip(), "posts": [], "handles": []})
+        if pid not in [x["id"] for x in e["posts"]]:
+            e["posts"].append({"src": p["src"], "id": pid, "t": p["t"], "url": p["url"], "eng": p["eng"], "autor": p["autor"],
+                               "c": sorted({cat for cat, rx in TEMA if re.search(rx, norm(p.get("txt") or ""))})})
+        alvo = compacto(chave)
+        for h in re.findall(r"@([a-z0-9_.]+)", (p.get("txt") or "").lower()):
+            h = h.rstrip(".")
+            if (compacto(h).startswith(alvo) or alvo.startswith(compacto(h))) and len(compacto(h)) >= 4 and h not in e["handles"]:
+                e["handles"].append(h)
+    # some quem não foi citado nos últimos 30 dias
+    for e in falta.values():
+        e["posts"] = [x for x in e["posts"] if ts(x["t"]) >= corte]
+    falta = {k: e for k, e in falta.items() if e["posts"]}
+    novas, achados, tentados = [], [], 0
+    ja = {x["id"] for x in EXTRAS}
+    for chave, e in sorted(falta.items(), key=lambda kv: -len(kv[1]["posts"])):
+        if len(e["posts"]) < 2 or tentados >= 12:
+            continue
+        if e.get("tentou") and NOW - ts(e["tentou"]) < timedelta(days=7):
+            continue
+        tentados += 1
+        e["tentou"] = NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
+        loc = localizar(e)
+        if not loc:
+            continue
+        lat, lng, addr, ig = loc
+        pid = "extra:" + chave
+        if pid in ja:
+            continue
+        cont = {}
+        for x in e["posts"]:
+            for c in x["c"]:
+                cont[c] = cont.get(c, 0) + 1
+        cat = max(cont, key=cont.get) if cont else "bar"
+        k = 900000 + int(hashlib.md5(chave.encode()).hexdigest(), 16) % 90000  # código fixo pro mesmo nome
+        EXTRAS.append({"k": k, "id": pid, "n": e["nome"], "cat": cat, "lat": round(lat, 6), "lng": round(lng, 6),
+                       "addr": addr.split(", Região")[0][:120], "ig": ig or (e["handles"][0] if e["handles"] else None),
+                       "site": None, "tel": None, "conf": 0, "extra": True})
+        for x in e["posts"]:
+            novas.append({**x, "k": [k]})
+        achados.append(e["nome"])
+        e["posts"] = []  # já virou lugar: as menções foram pro mapa
+    falta = {k: e for k, e in falta.items() if e["posts"]}
+    json.dump(falta, open(FALTA_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    json.dump(EXTRAS, open(EXTRAS_F, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    top = sorted(falta.items(), key=lambda kv: -len(kv[1]["posts"]))[:15]
+    print("descobrir: novos no mapa:", achados or "nenhum", "| ainda sem endereço:",
+          "; ".join(f"{e['nome']} ({len(e['posts'])})" for _, e in top))
+    return novas
+
+
 def main():
     checar_chaves()
     mentions =json.load(open(MENTIONS_F, encoding="utf-8")) if os.path.exists(MENTIONS_F) else []
@@ -493,6 +605,10 @@ def main():
             m["c"] = sorted({cat for cat, rx in TEMA if re.search(rx, norm(p.get("txt") or ""))})  # do que o post fala
             mentions.append(m)
     corte = NOW - timedelta(days=30)
+    try:
+        mentions += descobrir_lugares(novos, corte)
+    except Exception as e:  # descoberta é bônus: não derruba o robô
+        print("descobrir lugares falhou:", e)
     mentions = [m for m in mentions if ts(m["t"]) >= corte]
     tpost = {p["id"]: p["t"] for p in novos}
     for pid in ANALISADOS:

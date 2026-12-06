@@ -44,8 +44,16 @@ def get(url, params=None, timeout=30):
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": "bora-robo/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:  # mostra o motivo que a API deu (sem a URL, que tem a chave)
+        try:
+            err = json.loads(e.read().decode("utf-8")).get("error", {})
+            motivo = f"{err.get('message', '')} (code {err.get('code')}, sub {err.get('error_subcode')})"
+        except Exception:
+            motivo = ""
+        raise RuntimeError(f"HTTP {e.code}: {motivo}") from None
 
 
 def post(url, body, timeout=60, headers=None):
